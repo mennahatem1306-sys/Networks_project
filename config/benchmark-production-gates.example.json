@@ -1,0 +1,19 @@
+{
+  "tcp": {
+    "gates": {
+      "identifiers": false,
+      "three_stages": false,
+      "deduplication": false,
+      "bounded_retries": false,
+      "stale_rejection": false,
+      "fault_recovery": false,
+      "live_config": false,
+      "real_batch": false
+    },
+    "maintainability": null,
+    "security": null,
+    "evidence_ref": ""
+  },
+  "mqtt_q1": {"gates": {}, "maintainability": null, "security": null, "evidence_ref": ""},
+  "modbus": {"gates": {}, "maintainability": null, "security": null, "evidence_ref": ""}
+}

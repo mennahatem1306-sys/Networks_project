@@ -1,0 +1,11 @@
+{
+  "protocol": "tcp",
+  "payload_len": 16,
+  "request_rate": 10,
+  "repetition": 1,
+  "condition": "normal",
+  "request_count": 500,
+  "deadline_ms": 1000,
+  "max_outstanding": 8,
+  "firmware_build": "record-the-actual-build-before-hardware-runs"
+}

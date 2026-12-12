@@ -2,6 +2,8 @@
 
 Milestone 1 connects an ESP32 production station and an ESP32 inspection station to a Python gateway. The gateway serves the dashboard and records commands, results, and batch state in SQLite.
 
+Menna's Milestone 2 software benchmark is on this feature branch. Read [the benchmark instructions](docs/milestone2-benchmark.md) and [the teammate handoff](docs/milestone2-menna-handoff.md). Run `python -m gateway.benchmark --help` for the offline commands.
+
 | Folder | Contents |
 | --- | --- |
 | [esp32_a_production](esp32_a_production/) | Zeina's production firmware. USB serial at 115200 baud. |
