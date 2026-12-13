@@ -16,13 +16,16 @@ bool equal(const char* a, const char* b) {
 }
 
 bool ProductionStation::Request::same(const Request& r) const {
-  return type == r.type && cmd == r.cmd && batch == r.batch && part == r.part &&
+  return type == r.type && testId == r.testId && faults == r.faults &&
+         cmd == r.cmd && batch == r.batch && part == r.part &&
          version == r.version && cycle == r.cycle && target == r.target &&
          hasParent == r.hasParent && (!hasParent || parent == r.parent);
 }
 ProductionStation::Type ProductionStation::typeFrom(const char* text) {
   if (equal(text, "SYNC_SESSION"))
     return Type::Sync;
+  if (equal(text, "SET_MODE"))
+    return Type::Mode;
   if (equal(text, "SET_PRODUCTION_CONFIG"))
     return Type::Config;
   if (equal(text, "START_PRODUCTION"))
@@ -41,6 +44,8 @@ const char* ProductionStation::name(Type type) {
   switch (type) {
     case Type::Sync:
       return "SYNC_SESSION";
+    case Type::Mode:
+      return "SET_MODE";
     case Type::Config:
       return "SET_PRODUCTION_CONFIG";
     case Type::Start:
@@ -81,6 +86,7 @@ const char* ProductionStation::errorName(Error error) {
 }
 
 void ProductionStation::begin(uint32_t bootId, bool bootCounterValid, uint32_t now) {
+  resetBenchmark();
   boot_ = bootId;
   bootValid_ = bootCounterValid;
   now_ = now;
@@ -163,6 +169,7 @@ void ProductionStation::fault(const char* code, const char* reason) {
   latchFault(code);
 }
 void ProductionStation::latchFault(const char* code) {
+  resetBenchmark();
   if (active_ >= 0)
     commands_[active_].phase = Phase::Cancelled;
   if (pausePending_ >= 0)
@@ -261,6 +268,7 @@ void ProductionStation::synchronize(uint32_t seq) {
     retired_[retiredCount_++] = lastSession_;
   }
   // A genuinely new session abandons uncertain old work; nothing is resumed.
+  resetBenchmark();
   if (active_ >= 0 || batchActive_)
     output_.diagnostic(now_, "SESSION_ABORT", 0, 0, 0);
   active_ = start_ = pausePending_ = stopPending_ = -1;
@@ -293,6 +301,11 @@ bool ProductionStation::allowedFields(Type type) const {
                           "session_id",     "cmd_id",   "parent_cmd_id"};
   size_t count = 6;
   switch (type) {
+    case Type::Mode:
+      keys[count++] = "operating_mode";
+      keys[count++] = "test_id";
+      keys[count++] = "fault_profile";
+      break;
     case Type::Config:
       keys[count++] = "config_version";
       keys[count++] = "cycle_time_ms";
@@ -323,6 +336,10 @@ bool ProductionStation::readRequest(Type type, Request& r) {
     return false;
   }
   if (!allowedFields(type)) {
+    reject(r, Error::InvalidValue);
+    return false;
+  }
+  if (type == Type::Mode && !readMode(r)) {
     reject(r, Error::InvalidValue);
     return false;
   }
@@ -360,6 +377,100 @@ bool ProductionStation::readRequest(Type type, Request& r) {
     return false;
   }
   return true;
+}
+
+// Draft board-side control contract. Keep all mode fields on the JSON channel.
+bool ProductionStation::readMode(Request& r) {
+  const char* mode = json_.string("operating_mode");
+  if (equal(mode, "PRODUCTION"))
+    return !json_.find("test_id") && !json_.find("fault_profile");
+  uint32_t id;
+  if (!equal(mode, "BENCHMARKING") || !json_.uint32("test_id", id) || !id || id > UINT16_MAX)
+    return false;
+  r.testId = uint16_t(id);
+  const char* profile = json_.string("fault_profile");
+  if (!json_.find("fault_profile") || equal(profile, "NORMAL"))
+    return true;
+  if (equal(profile, "FAULT"))
+    r.faults = All;
+  else if (equal(profile, "OMIT"))
+    r.faults = Omit;
+  else if (equal(profile, "DUPLICATE"))
+    r.faults = Duplicate;
+  else if (equal(profile, "CORRUPT"))
+    r.faults = Corrupt;
+  else if (equal(profile, "DISCONNECT"))
+    r.faults = Disconnect;
+  else
+    return false;
+  return true;
+}
+
+void ProductionStation::resetBenchmark() {
+  lastMode_ = -1;
+  testId_ = kProductionTestId;
+  benchmarkRecordSize_ = 0;
+  faults_ = 0;
+  interrupted_ = false;
+}
+
+void ProductionStation::checkReconnect() {
+  if (interrupted_ && elapsed(now_, interruptedAt_, kBenchmarkDisconnectMs)) {
+    interrupted_ = false;
+    output_.diagnostic(now_, "USB_RESTORED", testId_, 300, 0);
+  }
+}
+
+void ProductionStation::onBenchmark(uint16_t testId, uint32_t seq, const uint8_t* record,
+                                    size_t size) {
+  // Benchmark sequence numbers are independent of the strictly increasing JSON sequence.
+  if (!synced_ || fault_ || testId_ == kProductionTestId) {
+    error("INVALID_STATE", "Benchmark mode is not ready");
+    return;
+  }
+  if (testId != testId_) {
+    error("STALE_MESSAGE", "Unexpected benchmark run");
+    return;
+  }
+  // A run uses a single payload size. A malformed frame must never set it.
+  if ((benchmarkRecordSize_ && benchmarkRecordSize_ != size) || size > kBenchmarkPayloadMax + 10) {
+    error("INVALID_LENGTH", "Unexpected benchmark record size");
+    return;
+  }
+  benchmarkRecordSize_ = size;
+  checkReconnect();
+  if (interrupted_)
+    return;
+  if (seq == 300 && (faults_ & Disconnect)) {
+    faults_ &= ~Disconnect;
+    interruptedAt_ = now_;
+    interrupted_ = true;
+    output_.diagnostic(now_, "USB_DISCONNECT", testId, seq, 0);
+    return;
+  }
+  if (seq == 100 && (faults_ & Omit)) {
+    faults_ &= ~Omit;
+    output_.diagnostic(now_, "USB_OMIT", testId, seq, 0);
+    return;
+  }
+  uint8_t changed[kBenchmarkPayloadMax + 10];
+  if (seq == 200 && (faults_ & Corrupt)) {
+    faults_ &= ~Corrupt;
+    memcpy(changed, record, size);
+    changed[8] ^= 1;  // Keep the original CRC, then escape the modified record.
+    record = changed;
+    output_.diagnostic(now_, "USB_CORRUPT", testId, seq, 0);
+  }
+  uint8_t wire[kBenchmarkEncodedMax];
+  const size_t bytes = slipEncode(record, size, wire, sizeof(wire));
+  const bool duplicate = seq == 150 && (faults_ & Duplicate);
+  if (duplicate) {
+    faults_ &= ~Duplicate;
+    output_.diagnostic(now_, "USB_DUPLICATE", testId, seq, 0);
+  }
+  if (!bytes || !output_.transmitBenchmark(wire, bytes) ||
+      (duplicate && !output_.transmitBenchmark(wire, bytes)))
+    latchFault("TX_QUEUE_FULL");
 }
 
 void ProductionStation::onRecord(uint32_t seq, const char* data, size_t size) {
@@ -435,6 +546,9 @@ void ProductionStation::onFrameError(const char* code) {
 void ProductionStation::handle(Request request) {
   if (!response(request, "DELIVERY_ACK"))
     return;
+  // Prevent replay of completed permits and cache newly rejected commands so
+  // retrying them after the mode change cannot start production.
+  const bool wrongMode = testId_ != kProductionTestId && request.type != Type::Mode;
   if (request.cmd == syncCmd_) {
     reject(request, Error::DuplicateConflict);
     return;
@@ -443,6 +557,11 @@ void ProductionStation::handle(Request request) {
     if (commands_[i].request.cmd == request.cmd) {
       if (!commands_[i].request.same(request))
         reject(request, Error::DuplicateConflict);
+      else if (wrongMode)
+        reject(request, Error::InvalidState);
+      else if (request.type == Type::Mode && commands_[i].phase == Phase::Done &&
+               int(i) != lastMode_)
+        reject(request, Error::Stale);
       else
         replay(int(i));
       return;
@@ -456,10 +575,19 @@ void ProductionStation::handle(Request request) {
   command = Command{};
   command.request = request;
   Error invalid = Error::None;
-  if (fault_)
+  if (fault_ || wrongMode)
     invalid = Error::InvalidState;
   else
     switch (request.type) {
+      case Type::Mode:
+        if (batchActive_ || active_ >= 0 || paused_ || pausePending_ >= 0 || stopPending_ >= 0 ||
+            reports_[0].pending || reports_[1].pending || output_.benchmarkPending())
+          invalid = Error::InvalidState;
+        else if (request.testId != kProductionTestId)
+          for (size_t i = 0; i + 1 < commandCount_; ++i)
+            if (commands_[i].phase == Phase::Done && commands_[i].request.testId == request.testId)
+              invalid = Error::DuplicateConflict;
+        break;
       case Type::Config:
         if (!request.cycle || request.cycle > kCycleMaxMs)
           invalid = Error::InvalidValue;
@@ -519,6 +647,14 @@ void ProductionStation::handle(Request request) {
     return;
   }
   switch (request.type) {
+    case Type::Mode:
+      lastMode_ = index;
+      testId_ = request.testId;
+      benchmarkRecordSize_ = 0;
+      faults_ = request.faults;
+      interrupted_ = false;
+      finishCommand(index);
+      break;
     case Type::Config:
       configVersion_ = request.version;
       cycleMs_ = request.cycle;
@@ -589,6 +725,9 @@ void ProductionStation::finishCommand(int index) {
   c.phase = Phase::Done;
   const char* result = "STOPPED";
   switch (c.request.type) {
+    case Type::Mode:
+      result = "READY";
+      break;
     case Type::Config:
       result = "CONFIG_APPLIED";
       break;
@@ -710,6 +849,7 @@ void ProductionStation::receiveReportAck(const char* type) {
 }
 void ProductionStation::tick(uint32_t now) {
   now_ = now;
+  checkReconnect();
   if (!synced_) {
     if (helloPending_ || elapsed(now_, helloSent_, kHeartbeatMs))
       hello();

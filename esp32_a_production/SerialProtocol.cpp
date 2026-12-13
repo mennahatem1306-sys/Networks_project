@@ -81,9 +81,15 @@ size_t encodeFrame(const char* json, size_t size, uint32_t seq, uint8_t* output,
   uint16_t crc = crc16(record, size + 8);
   record[size + 8] = uint8_t(crc >> 8);
   record[size + 9] = uint8_t(crc);
+  return slipEncode(record, size + 10, output, capacity);
+}
+
+size_t slipEncode(const uint8_t* record, size_t size, uint8_t* output, size_t capacity) {
+  if (!size || size > kRecordMax || capacity < 2 * size + 2)
+    return 0;
   size_t out = 0;
   output[out++] = END;
-  for (size_t i = 0; i < size + 10; ++i) {
+  for (size_t i = 0; i < size; ++i) {
     if (record[i] == END) {
       output[out++] = ESC;
       output[out++] = ESC_END;
@@ -138,16 +144,36 @@ void SlipDecoder::feed(uint8_t byte) {
   buffer_[size_++] = byte;
 }
 void SlipDecoder::finish() {
-  if (size_ < 10 || read16(buffer_) != kProductionTestId || read16(buffer_ + 6) != size_ - 10 ||
-      size_ - 10 > kJsonMax) {
+  if (size_ < 10 || read16(buffer_ + 6) != size_ - 10 || size_ - 10 > kJsonMax) {
     receiver_.onFrameError("FRAME_ERROR");
+    return;
+  }
+  const uint16_t testId = read16(buffer_);
+  const uint32_t seq = read32(buffer_ + 2);
+  const size_t length = size_ - 10;
+  if (testId != kProductionTestId && length != 16 && length != 64 && length != 128) {
+    receiver_.onFrameError("INVALID_LENGTH");
     return;
   }
   if (read16(buffer_ + size_ - 2) != crc16(buffer_, size_ - 2)) {
     receiver_.onFrameError("CRC_ERROR");
     return;
   }
-  receiver_.onRecord(read32(buffer_ + 2), reinterpret_cast<const char*>(buffer_ + 8), size_ - 10);
+  if (testId == kProductionTestId) {
+    receiver_.onRecord(seq, reinterpret_cast<const char*>(buffer_ + 8), length);
+    return;
+  }
+  if (seq >= kBenchmarkRequests) {
+    receiver_.onFrameError("INVALID_SEQUENCE");
+    return;
+  }
+  for (size_t i = 0; i < length; ++i) {
+    if (buffer_[8 + i] != uint8_t(seq + i)) {
+      receiver_.onFrameError("INVALID_PAYLOAD");
+      return;
+    }
+  }
+  receiver_.onBenchmark(testId, seq, buffer_, size_);
 }
 
 void FlatJson::whitespace() {
