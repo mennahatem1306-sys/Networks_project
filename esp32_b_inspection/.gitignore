@@ -5,3 +5,5 @@ sdkconfig.old
 __pycache__/
 *.pyc
 *.jsonl
+
+/main/mqtt_local.h

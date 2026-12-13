@@ -1,6 +1,7 @@
 # Aya's ESP32 B - start here
 
-This is the Milestone 1 inspection station, built with native ESP-IDF in VS Code.
+For Milestone 2, read [the step-by-step guide](M2_GUIDE.md) first.
+This project extends the Milestone 1 inspection station, built with native ESP-IDF in VS Code.
 No board is needed to read, configure or compile the project.
 
 ## Before the board arrives
