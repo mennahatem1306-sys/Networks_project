@@ -1,0 +1,126 @@
+{
+  "status": "proposed for Gateway integration, not team-approved",
+  "control": {
+    "tcp": 5001,
+    "commands": [
+      "SET_MODE"
+    ],
+    "mode_fields": {
+      "BENCHMARKING": [
+        "cmd_id",
+        "protocol",
+        "test_id"
+      ],
+      "PRODUCTION": [
+        "cmd_id",
+        "drained"
+      ]
+    },
+    "readiness_timeout_ms": 10000,
+    "command_id": "increasing uint32 per session",
+    "protocols": {
+      "tcp": 5003,
+      "udp": 5002,
+      "mqtt_q0": 8883,
+      "mqtt_q1": 8883,
+      "modbus": 502
+    },
+    "mode_key": "operating_mode",
+    "fault_profile": {
+      "default": "NORMAL",
+      "choices": [
+        "NORMAL",
+        "FAULT",
+        "OMIT",
+        "DUPLICATE",
+        "CORRUPT",
+        "DISCONNECT"
+      ]
+    }
+  },
+  "atr": {
+    "sizes": [
+      16,
+      64,
+      128
+    ],
+    "sequence": [
+      0,
+      499
+    ],
+    "byte_order": "big",
+    "crc": "CRC-16/CCITT-FALSE"
+  },
+  "faults": {
+    "omit": 100,
+    "duplicate": 150,
+    "corrupt": 200,
+    "disconnect": 300,
+    "offline_ms": 2000
+  },
+  "modbus": {
+    "unit": 1,
+    "slots": 8,
+    "stride": 160,
+    "address_base": 0,
+    "poll_interval_ms": 5,
+    "functions": {
+      "read": 3,
+      "stage": 16,
+      "command": 6
+    },
+    "registers": {
+      "request": [
+        0,
+        68
+      ],
+      "commit": 69,
+      "status": 70,
+      "error": 71,
+      "accepted_id": [
+        72,
+        74
+      ],
+      "completed_id": [
+        75,
+        77
+      ],
+      "response_count": 78,
+      "reserved": [
+        79
+      ],
+      "response": [
+        80,
+        148
+      ],
+      "release": 149,
+      "reserved_tail": [
+        150,
+        159
+      ]
+    },
+    "tokens": "Use monotonically increasing 1..65535 per slot per run. Release echoes commit token.",
+    "status": {
+      "EMPTY": 0,
+      "STAGED": 1,
+      "ACCEPTED": 2,
+      "COMPLETED": 3,
+      "REJECTED": 4
+    },
+    "errors": {
+      "OK": 0,
+      "LENGTH": 1,
+      "CRC": 2,
+      "PAYLOAD": 3,
+      "RUN": 4,
+      "SEQUENCE": 5,
+      "DUPLICATE_ID_CONFLICT": 6
+    },
+    "exceptions": {
+      "FUNCTION": 1,
+      "ADDRESS": 2,
+      "VALUE": 3,
+      "BUSY": 6
+    }
+  }
+}

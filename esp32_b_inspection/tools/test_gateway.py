@@ -213,7 +213,9 @@ def run(host, port, log_path, scenario="normal"):
                         "inspection_elapsed_ms",
                     ):
                         assert result[key] == replay[key], (result, replay)
-                    peer.send("INSPECT_PART", **dict(fields, part_id=part + 1))
+                    # Keep the conflict in uint32 range, even for the maximum part ID.
+                    other_part = part + 1 if part < 0xFFFFFFFF else part - 1
+                    peer.send("INSPECT_PART", **dict(fields, part_id=other_part))
                     peer.wait(
                         "REJECTED", job_id=jid, error_code="DUPLICATE_ID_CONFLICT"
                     )
