@@ -2,21 +2,19 @@
 #include <Preferences.h>
 
 #include "ProductionStation.h"
+#include "SerialTxQueue.h"
 
 using namespace mct431;
 
 class UartOutput final : public StationOutput {
  public:
   bool transmit(const uint8_t* frame, size_t size) override {
-    if (size > kTxQueueBytes - queuedBytes_)
-      return false;
-    for (size_t i = 0; i < size; ++i) {
-      queue_[writeIndex_] = frame[i];
-      writeIndex_ = (writeIndex_ + 1) % kTxQueueBytes;
-    }
-    queuedBytes_ += size;
-    return true;
+    return queue_.push(frame, size);
   }
+  bool transmitBenchmark(const uint8_t* frame, size_t size) override {
+    return queue_.push(frame, size, true);
+  }
+  bool benchmarkPending() const override { return queue_.benchmarkPending(); }
   void diagnostic(uint32_t now, const char* event, uint32_t cmd, uint32_t part,
                   uint32_t retry) override {
     // Plaintext logging would corrupt the binary protocol on this UART.
@@ -26,25 +24,22 @@ class UartOutput final : public StationOutput {
     lastPart = part;
     lastRetry = retry;
     ++eventCount;
+    if (strncmp(event, "USB_", 4) == 0 || strcmp(event, "TX_QUEUE_FULL") == 0)
+      faults[faultCount++ % 8] = {now, event, cmd, part};
   }
-  void pump() {
-    int available = Serial.availableForWrite();
-    if (available <= 0 || !queuedBytes_)
-      return;
-    size_t writeSize = queuedBytes_ < size_t(available) ? queuedBytes_ : size_t(available);
-    size_t contiguous = kTxQueueBytes - readIndex_;
-    if (writeSize > contiguous)
-      writeSize = contiguous;
-    size_t written = Serial.write(queue_ + readIndex_, writeSize);
-    readIndex_ = (readIndex_ + written) % kTxQueueBytes;
-    queuedBytes_ -= written;
-  }
+  void pump() { queue_.pump(Serial); }
+  // Debugger-visible log. Never mix plaintext with SLIP traffic.
+  struct FaultEvent {
+    uint32_t timeMs;
+    const char* event;
+    uint32_t testId, seq;
+  } faults[8]{};
+  uint32_t faultCount = 0;
   uint32_t lastEventMs = 0, lastCmd = 0, lastPart = 0, lastRetry = 0, eventCount = 0;
   const char* lastEvent = "BOOT";
 
  private:
-  uint8_t queue_[kTxQueueBytes]{};
-  size_t readIndex_ = 0, writeIndex_ = 0, queuedBytes_ = 0;
+  SerialTxQueue queue_;
 };
 
 UartOutput uartOutput;

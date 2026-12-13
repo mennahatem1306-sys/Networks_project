@@ -7,6 +7,8 @@ class StationOutput {
   virtual ~StationOutput() = default;
   // Must enqueue atomically, without waiting for the physical UART transmission.
   virtual bool transmit(const uint8_t* frame, size_t size) = 0;
+  virtual bool transmitBenchmark(const uint8_t* frame, size_t size) = 0;
+  virtual bool benchmarkPending() const = 0;
   virtual void diagnostic(uint32_t now, const char* event, uint32_t cmdId, uint32_t partId,
                           uint32_t retry) = 0;
 };
@@ -34,7 +36,8 @@ class ProductionStation : public FrameReceiver {
   }
 
  private:
-  enum class Type : uint8_t { Sync, Config, Start, Permit, Pause, Resume, Stop, Unknown };
+  enum class Type : uint8_t { Sync, Mode, Config, Start, Permit, Pause, Resume, Stop, Unknown };
+  enum FaultMask : uint8_t { Omit = 1, Duplicate = 2, Corrupt = 4, Disconnect = 8, All = 15 };
   enum class Phase : uint8_t { Accepted, Done, Rejected, Cancelled };
   enum class Error : uint8_t {
     None,
@@ -49,6 +52,8 @@ class ProductionStation : public FrameReceiver {
   };
   struct Request {
     Type type = Type::Unknown;
+    uint8_t faults = 0;
+    uint16_t testId = kProductionTestId;
     uint32_t cmd = 0, batch = 0, part = 0, version = 0, cycle = 0, target = 0, parent = 0;
     bool hasParent = false;
     bool same(const Request& other) const;
@@ -88,6 +93,12 @@ class ProductionStation : public FrameReceiver {
   uint32_t syncCmd_ = 0, syncParent_ = 0;
   bool syncHasParent_ = false;
   int active_ = -1, start_ = -1, pausePending_ = -1, stopPending_ = -1;
+  int lastMode_ = -1;
+  uint16_t testId_ = kProductionTestId;
+  size_t benchmarkRecordSize_ = 0;
+  uint8_t faults_ = 0;
+  bool interrupted_ = false;
+  uint32_t interruptedAt_ = 0;
   const char* lastError_ = "";
 
   static Type typeFrom(const char* name);
@@ -103,6 +114,10 @@ class ProductionStation : public FrameReceiver {
   void latchFault(const char* code);
   bool retired(uint32_t session) const;
   void synchronize(uint32_t seq);
+  bool readMode(Request& request);
+  void onBenchmark(uint16_t testId, uint32_t seq, const uint8_t* record, size_t size) override;
+  void resetBenchmark();
+  void checkReconnect();
   bool readRequest(Type type, Request& request);
   bool allowedFields(Type type) const;
   void handle(Request request);
