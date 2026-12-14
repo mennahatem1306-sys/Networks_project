@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .adapters.localhost_tcp import LocalhostTCPAdapter
 from .adapters.simulated import SimulatedAdapter
+from .adapters.aya_native import AyaNativeAdapter
 from .config import PROTOCOLS, RunConfig, experiment_matrix
 from .export import export_run
 from .fixtures import generate
@@ -21,7 +22,8 @@ def main():
     fixtures = commands.add_parser("fixtures", help="Generate canonical JSON/C++ vectors")
     fixtures.add_argument("--output", required=True)
     run = commands.add_parser("run", help="Run a software responder")
-    run.add_argument("--adapter", choices=("simulated", "localhost-tcp"), default="simulated")
+    run.add_argument("--adapter", choices=("simulated", "localhost-tcp", "aya-native"), default="simulated")
+    run.add_argument("--native-executable", help="Aya's desktop C++ executable (not ESP32 firmware)")
     run.add_argument("--protocol", choices=PROTOCOLS, default="tcp")
     run.add_argument("--payload", type=int, default=16)
     run.add_argument("--rate", type=int, default=10)
@@ -75,10 +77,14 @@ def main():
     runner = BenchmarkRunner(target / "benchmark_results.sqlite", clock)
     try:
         for config in configs:
-            adapter = SimulatedAdapter(clock) if args.adapter == "simulated" else LocalhostTCPAdapter()
+            adapter = (SimulatedAdapter(clock) if args.adapter == "simulated" else
+                       AyaNativeAdapter(args.native_executable, target) if args.adapter == "aya-native" else
+                       LocalhostTCPAdapter())
             run_id = runner.start_run(config, adapter)
             snapshot = runner.wait(run_id)
-            export_run(runner, run_id, target)
+            folder = export_run(runner, run_id, target)
+            if isinstance(adapter, AyaNativeAdapter):
+                adapter.copy_evidence(folder)
             print(json.dumps(snapshot), flush=True)
             if snapshot["status"] != "COMPLETED":
                 raise SystemExit(1)
@@ -87,7 +93,9 @@ def main():
             run_id = runner.active_run
             runner.cancel_run(run_id)
             runner.wait(run_id)
-            export_run(runner, run_id, target)
+            folder = export_run(runner, run_id, target)
+            if isinstance(adapter, AyaNativeAdapter):
+                adapter.copy_evidence(folder)
         raise SystemExit(130)
     finally:
         runner.close()

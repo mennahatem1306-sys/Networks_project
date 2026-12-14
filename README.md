@@ -48,3 +48,5 @@ Bassem’s dashboard can run Menna’s Python benchmark engine without ESP32 boa
 Start `python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 8002`
 and open <http://127.0.0.1:8002/#benchmark-setup>.
 See [the offline dashboard guide](docs/milestone2-offline-dashboard.md) for results, downloads and limitations.
+
+Aya’s actual C++ TCP/UDP/Modbus responders can also run on this laptop through the dashboard. See [the desktop integration and verification guide](docs/milestone2-aya-integration.md). No ESP32 is needed; MQTT and hardware evidence remain pending.

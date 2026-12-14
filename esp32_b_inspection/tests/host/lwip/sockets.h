@@ -2,6 +2,15 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <cerrno>
+#include "../host_ports.h"
+inline int hostBind(int fd, const sockaddr *address, int length) {
+  if (address->sa_family != AF_INET) return SOCKET_ERROR;
+  auto local = *reinterpret_cast<const sockaddr_in *>(address);
+  local.sin_addr.s_addr = inet_addr("127.0.0.1");
+  local.sin_port = htons(hostPort(ntohs(local.sin_port)));
+  return ::bind(fd, reinterpret_cast<const sockaddr *>(&local), length);
+}
+#define bind hostBind
 inline int fcntl(int fd, int, int) {
   u_long one = 1;
   return ioctlsocket(fd, FIONBIO, &one);

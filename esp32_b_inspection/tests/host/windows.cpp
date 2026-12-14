@@ -3,6 +3,8 @@
 #include "benchmark.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include "host_ports.h"
+#include <cstdio>
 namespace bench::mqtt {
 bool start(bool) { return false; }
 bool ready() { return false; }
@@ -31,7 +33,7 @@ bool TcpConnection::connect(const char *host, uint16_t port, uint32_t) {
   descriptor_ = int(socket(AF_INET, SOCK_STREAM, 0));
   sockaddr_in dst{};
   dst.sin_family = AF_INET;
-  dst.sin_port = htons(port);
+  dst.sin_port = htons(hostPort(port));
   dst.sin_addr.s_addr = inet_addr(host);
   if (::connect(descriptor_, (sockaddr *)&dst, sizeof dst) != 0) {
     stop();
@@ -64,4 +66,7 @@ size_t TcpConnection::write(const uint8_t *data, size_t n) {
   return len < 0 ? 0 : len;
 }
 extern "C" void app_main();
-int main() { app_main(); }
+int main() {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  app_main();
+}

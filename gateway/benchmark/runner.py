@@ -33,7 +33,7 @@ class BenchmarkRunner:
         with self.lock:
             if self.active_run is not None:
                 raise RuntimeError("A benchmark run is already active")
-            if adapter.evidence_kind not in ("SIMULATED", "LOCALHOST_TCP"):
+            if adapter.evidence_kind not in ("SIMULATED", "LOCALHOST_TCP", "NATIVE_ESP32B"):
                 raise ValueError("Hardware adapters require the team's mode/readiness integration")
             run_id, test_id = self.store.create_run(config, adapter.evidence_kind)
             self.cancel_event.clear()

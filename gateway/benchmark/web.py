@@ -1,4 +1,4 @@
-"""Offline dashboard API: real benchmark engine, simulated responders, no hardware.
+"""Offline dashboard API: real benchmark engine, software responders, no hardware.
 
 Start with: python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 8002
 """
@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .adapters.simulated import SimulatedAdapter
+from .adapters.aya_native import AyaNativeAdapter, NATIVE_LOGS, native_executable
 from .config import RunConfig, experiment_matrix
 from .export import export_run
 from .runner import BenchmarkRunner, FINAL
@@ -26,7 +27,7 @@ from .scheduler import RealClock
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPORT_FILES = {"raw.csv", "summary.csv", "events.csv", "faults.csv", "security.csv",
-                "benchmark_configuration.json"}
+                "benchmark_configuration.json", *NATIVE_LOGS}
 
 
 class StartRequest(BaseModel):
@@ -34,9 +35,15 @@ class StartRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_-]+$")
     scope: str = "single"
     config: dict | None = None
+    responder: str = "simulated"
 
     @model_validator(mode="after")
     def valid_configuration(self):
+        if self.responder not in ("simulated", "aya-native"):
+            raise ValueError("Unknown offline responder")
+        if self.responder == "aya-native" and (self.scope != "single" or
+                not self.config or self.config.get("protocol") not in ("tcp", "udp", "modbus")):
+            raise ValueError("Aya desktop runs support single TCP, UDP or Modbus runs; MQTT is stubbed")
         if self.scope not in ("single", "suite"):
             raise ValueError("scope must be single or suite")
         if self.scope == "suite":
@@ -103,11 +110,15 @@ class DashboardBenchmarks:
         with self.lock:
             previous = self.rows("SELECT * FROM jobs WHERE request_id=?", (request.request_id,))
             if previous:
-                if previous[0]["payload"] != payload:
+                saved = json.loads(previous[0]["payload"])
+                saved.setdefault("responder", "simulated")
+                if saved != json.loads(payload):
                     raise problem(409, "REQUEST_ID_CONFLICT", "This request ID already has different settings")
                 return self.snapshot(previous[0]["id"])
             if self.closed or self.active is not None:
                 raise problem(409, "BENCHMARK_BUSY", "Wait for the current benchmark to settle")
+            if request.responder == "aya-native" and not native_executable().is_file():
+                raise problem(503, "NATIVE_RESPONDER_UNAVAILABLE", "Build Aya's native harness first")
             job_id = self.execute("INSERT INTO jobs(request_id,payload,status) VALUES (?,?,'QUEUED')",
                                   (request.request_id, payload))
             self.active = job_id
@@ -130,10 +141,15 @@ class DashboardBenchmarks:
                 with self.lock:
                     if self.cancel.is_set():
                         break
-                    run_id = self.runner.start_run(config, SimulatedAdapter(self.runner.clock))
+                    payload = json.loads(self.job(job_id)["payload"])
+                    adapter = (AyaNativeAdapter(directory=self.directory) if payload.get("responder") == "aya-native"
+                               else SimulatedAdapter(self.runner.clock))
+                    run_id = self.runner.start_run(config, adapter)
                     self.execute("INSERT INTO members VALUES (?,?,?)", (job_id, position, run_id))
                 self.runner.wait(run_id)
-                export_run(self.runner, run_id, self.directory)
+                folder = export_run(self.runner, run_id, self.directory)
+                if isinstance(adapter, AyaNativeAdapter):
+                    adapter.copy_evidence(folder)
                 if self.runner.snapshot(run_id)["status"] == "FAILED":
                     raise RuntimeError(self.runner.store.run(run_id)["error"] or "Benchmark failed")
                 if self.cancel.is_set():
@@ -166,7 +182,8 @@ class DashboardBenchmarks:
             for member in members:
                 folder = export_run(self.runner, member["engine_run_id"], self.directory)
                 for name in sorted(EXPORT_FILES):
-                    archive.write(folder / name, f"{folder.name}/{name}")
+                    if (folder / name).is_file():
+                        archive.write(folder / name, f"{folder.name}/{name}")
 
     def snapshot(self, job_id):
         with self.lock:
@@ -191,7 +208,9 @@ class DashboardBenchmarks:
                           completed_runs=sum(value == "COMPLETED" for value in child_status.values()),
                           protocol=config.protocol, config=config.as_dict(), expected_count=config.request_count,
                           dispatched=run.get("dispatched", 0), status=status,
-                          evidence_kind="SIMULATED", error=job["error"], artifacts=[])
+                          evidence_kind=run.get("evidence_kind", "NATIVE_ESP32B" if json.loads(job["payload"]).get("responder") == "aya-native" else "SIMULATED"),
+                          responder=json.loads(job["payload"]).get("responder", "simulated"),
+                          error=job["error"], artifacts=[])
             if status in FINAL:
                 folder = self.directory / f"dashboard-{job_id:05d}"
                 for name in ("summary.csv", "evidence.zip"):
@@ -202,6 +221,8 @@ class DashboardBenchmarks:
                     child = member["engine_run_id"]
                     if child_status[child] in FINAL:
                         for name in sorted(EXPORT_FILES):
+                            if not (self.directory / f"run-{child:05d}" / name).is_file():
+                                continue
                             result["artifacts"].append(dict(label=f"Run {member['position']}: {name}",
                                 path=f"/api/benchmark/runs/{job_id}/artifacts/run-{child:05d}/{name}"))
             return result
@@ -272,6 +293,7 @@ def create_app(directory=None, clock=None):
         return dict(msg_type="STATUS_UPDATE", schema_version=1, state="IDLE",
                     operating_mode="BENCHMARKING", benchmark_api_version=1, benchmark_ready=True,
                     software_only=True, mock=False, esp32_a_online=False, esp32_b_online=False,
+                    native_responder_ready=native_executable().is_file(),
                     batch_id=None, batch_status=None, config_version=0, target_parts=0,
                     produced_total=0, inspected_total=0, accepted_total=0, rejected_total=0,
                     queue_waiting=0, active_job_id=None, outstanding_permit_part_id=None,

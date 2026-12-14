@@ -1,11 +1,16 @@
 # Bassem dashboard connected to Menna's benchmark engine
 
 The offline app serves Bassem's dashboard and calls Menna's existing Python
-`BenchmarkRunner`. It uses `SimulatedAdapter` and `RealClock`: request pacing,
+`BenchmarkRunner`. By default it uses `SimulatedAdapter` and `RealClock`: request pacing,
 ATR validation, deadlines, counters, SQLite writes and CSV exports run in Python.
-The responder is software, so all exported evidence is `SIMULATED`. The protocol
+With the Python simulator, exported evidence is `SIMULATED`. The protocol
 selection is a configuration label; it does not establish a USB, UDP, TCP,
 MQTT or Modbus connection. Simulated RTT is not a physical protocol comparison.
+
+The **Aya C++ station on this laptop** responder instead uses Aya's actual
+inspection loop and TCP/UDP/Modbus code compiled for Windows. These runs use
+real local sockets and are labelled `NATIVE_ESP32B`. They are software evidence,
+not physical Wi-Fi or ESP32 measurements. See [Aya integration](milestone2-aya-integration.md).
 
 ## Start
 

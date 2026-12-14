@@ -133,6 +133,11 @@ class DashboardTests(unittest.TestCase):
 
     def test_completed_request_persists_across_server_restart(self):
         run = self.settle(self.start().json()["run"]["run_id"])
+        # Requests from the first dashboard release had no responder field.
+        service = self.app.state.benchmarks
+        payload = json.loads(service.job(run["run_id"])["payload"])
+        payload.pop("responder")
+        service.execute("UPDATE jobs SET payload=? WHERE id=?", (json.dumps(payload), run["run_id"]))
         self.client.__exit__(None, None, None)
         self.client.__enter__()
         self.assertEqual(self.start().json()["run"]["run_id"], run["run_id"])

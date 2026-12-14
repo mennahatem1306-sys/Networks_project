@@ -46,3 +46,5 @@ Run `node --test operator_ui/tests/operator-mqtt.test.mjs` for the MQTT client c
 ## Connected offline Python engine
 
 Use `gateway.benchmark.web:app` on port 8002 to run the actual Python benchmark engine with simulated responders. It implements the proposed run endpoints, persistent request IDs, suite/cancel handling and export downloads. See [the offline integration guide](../docs/milestone2-offline-dashboard.md). Hardware and team-broker integration remain pending.
+
+Choose **Aya C++ station on this laptop** on the offline server to exercise the actual native C++ TCP/UDP/Modbus responders. These runs are labelled NATIVE_ESP32B and include control and wire logs. See [the integration guide](../docs/milestone2-aya-integration.md).
