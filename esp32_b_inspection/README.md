@@ -1,5 +1,9 @@
 # Aya - ESP32 B inspection station
 
+**Milestone 2** — Start with the [firmware walkthrough and test instructions](M2_GUIDE.md).
+See [the proposed integration contract](m2_contract.json) for Gateway commands and Modbus registers.
+The details below document the original production station.
+
 Native ESP-IDF C++ project for VS Code's Espressif ESP-IDF extension.
 Team contract: MCT431 Milestone 1, handoff v1.1, 14 November 2026.
 

@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 def package(destination):
     root = Path(__file__).resolve().parents[1]
     excluded = {"build", "managed_components", "__pycache__", ".git", ".ruff_cache"}
-    excluded_names = {"sdkconfig", "sdkconfig.old", "compile.log"}
+    excluded_names = {"sdkconfig", "sdkconfig.old", "compile.log", "mqtt_local.h"}
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         for source in sorted(root.rglob("*")):
             relative = source.relative_to(root)
@@ -23,6 +23,6 @@ def package(destination):
 if __name__ == "__main__":
     print(
         package(
-            Path(__file__).resolve().parents[2] / "Aya_ESP32B_ESP-IDF_Milestone1.zip"
+            Path(__file__).resolve().parents[2] / "Aya_ESP32B_ESP-IDF_Milestone2.zip"
         )
     )
