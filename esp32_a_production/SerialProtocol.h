@@ -4,11 +4,14 @@
 namespace mct431 {
 uint16_t crc16(const uint8_t* bytes, size_t size);
 size_t encodeFrame(const char* json, size_t size, uint32_t seq, uint8_t* output, size_t capacity);
+size_t slipEncode(const uint8_t* record, size_t size, uint8_t* output, size_t capacity);
 
 class FrameReceiver {
  public:
   virtual ~FrameReceiver() = default;
   virtual void onRecord(uint32_t seq, const char* json, size_t size) = 0;
+  // Validated, unescaped record including header and CRC. Valid only during the callback.
+  virtual void onBenchmark(uint16_t testId, uint32_t seq, const uint8_t* record, size_t size) = 0;
   virtual void onFrameError(const char* code) = 0;
 };
 

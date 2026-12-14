@@ -4,10 +4,27 @@
 #include <string>
 
 #include "ProductionStation.h"
+#include "SerialTxQueue.h"
 
 class SerialCapture final : public mct431::StationOutput {
  public:
   int failAfter = -1;
+  bool hold = false;
+  mct431::SerialTxQueue queue;
+  bool benchmarkPending() const override { return queue.benchmarkPending(); }
+  bool transmitBenchmark(const uint8_t* bytes, size_t size) override {
+    if (hold)
+      return queue.push(bytes, size, true);
+    return transmit(bytes, size);
+  }
+  int availableForWrite() const { return 31; }
+  size_t write(const uint8_t* bytes, size_t count) {
+    // Force partial writes even when the simulated UART claims more space.
+    size_t written = count > 13 ? 13 : count;
+    for (size_t i = 0; i < written; ++i)
+      std::cout << std::hex << std::setw(2) << std::setfill('0') << unsigned(bytes[i]);
+    return written;
+  }
   bool transmit(const uint8_t* bytes, size_t size) override {
     if (failAfter == 0) {
       failAfter = -1;
@@ -42,6 +59,14 @@ int main(int argc, char**) {
       in >> now >> hex;
       for (size_t i = 0; i + 1 < hex.size(); i += 2)
         station.receive(uint8_t(std::stoul(hex.substr(i, 2), nullptr, 16)), now);
+    } else if (operation == "HOLD") {
+      output.hold = true;
+    } else if (operation == "DRAIN") {
+      std::cout << "WIRE ";
+      while (output.benchmarkPending())
+        output.queue.pump(output);
+      std::cout << std::dec << '\n';
+      output.hold = false;
     } else if (operation == "TICK") {
       uint32_t now;
       in >> now;

@@ -13,20 +13,32 @@ from datetime import datetime, timezone
 EXECUTABLE = None
 
 
-def frame(payload, seq=0, corrupt=False):
+def frame(payload, seq=0, corrupt=False, test_id=0):
     if isinstance(payload, dict):
         payload = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
-    record = struct.pack(">HIH", 0, seq, len(payload)) + payload
+    record = struct.pack(">HIH", test_id, seq, len(payload)) + payload
     crc = binascii.crc_hqx(record, 0xFFFF) ^ int(corrupt)
     record += struct.pack(">H", crc)
     return b"\xc0" + record.replace(b"\xdb", b"\xdb\xdd").replace(b"\xc0", b"\xdb\xdc") + b"\xc0"
 
 
-def decode(data):
+def benchmark_frame(seq, size=16, test_id=12, corrupt=False):
+    payload = bytes((seq + i) % 256 for i in range(size))
+    return frame(payload, seq, corrupt, test_id)
+
+
+def unescape(data):
     assert data[0] == data[-1] == 0xC0
-    record = data[1:-1].replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
+    return data[1:-1].replace(b"\xdb\xdc", b"\xc0").replace(b"\xdb\xdd", b"\xdb")
+
+
+def decode(data):
+    record = unescape(data)
     test_id, seq, length = struct.unpack(">HIH", record[:8])
-    assert test_id == 0 and len(record) == length + 10
+    assert len(record) == length + 10
+    if test_id:
+        # Compare raw bytes, including deliberately damaged CRC cases, in the test.
+        return data
     assert binascii.crc_hqx(record[:-2], 0xFFFF) == struct.unpack(">H", record[-2:])[0]
     result = json.loads(record[8:-2])
     assert "seq" not in result
@@ -67,6 +79,8 @@ class FirmwareClient:
                 message = decode(wire)
                 self.messages.append(message)
                 result.append(message)
+            elif line.startswith("WIRE "):
+                result.append(bytes.fromhex(line[5:]))
             elif line.startswith("LOG "):
                 self.logs.append(line)
                 self.trace.append(
@@ -99,6 +113,14 @@ class FirmwareClient:
         return self.send(
             "SET_PRODUCTION_CONFIG", cmd_id=cmd, config_version=version, cycle_time_ms=cycle
         )
+
+    def benchmark(self, cmd=201, test_id=12, **fields):
+        return self.send(
+            "SET_MODE", cmd_id=cmd, operating_mode="BENCHMARKING", test_id=test_id, **fields
+        )
+
+    def production(self, cmd=202):
+        return self.send("SET_MODE", cmd_id=cmd, operating_mode="PRODUCTION")
 
     def start(self, target=2, cmd=102, batch=1):
         return self.send("START_PRODUCTION", cmd_id=cmd, batch_id=batch, target_parts=target)
@@ -531,6 +553,194 @@ class FirmwareTests(unittest.TestCase):
         self.assertEqual(
             self.station.start(cmd=107, target=1001, batch=2)[-1]["error_code"], "INVALID_VALUE"
         )
+
+
+class BenchmarkTests(unittest.TestCase):
+    def setUp(self):
+        self.s = FirmwareClient()
+        self.addCleanup(self.s.close)
+        self.s.sync()
+
+    def ready(self, messages):
+        self.assertEqual([m["msg_type"] for m in messages], ["DELIVERY_ACK", "ACCEPTED", "COMPLETED"])
+        self.assertEqual(messages[-1]["result"], "READY")
+        self.assertTrue(all(m["ref_msg_type"] == "SET_MODE" for m in messages))
+
+    def test_reference_lengths_and_echo(self):
+        for run, size, crc in [(12, 16, "3c80"), (13, 64, "7968"), (14, 128, "02e9")]:
+            self.ready(self.s.benchmark(300 + run, run))
+            wire = benchmark_frame(0, size, run)
+            record = unescape(wire)
+            self.assertEqual(record[:8], struct.pack(">HIH", run, 0, size))
+            self.assertEqual(record[-2:].hex(), crc)
+            self.assertEqual(self.s.raw(wire), [wire])
+        self.assertEqual(self.s.state()[2], "0")
+
+    def test_fragmented_escaped_adjacent_out_of_order(self):
+        self.ready(self.s.benchmark(test_id=0xC0DB))
+        a, b = [benchmark_frame(seq, 128, 0xC0DB) for seq in (192, 0)]
+        self.assertIn(b"\xdb\xdc\xdb\xdd", a)
+        self.assertEqual(self.s.raw(a[:2]), [])
+        self.assertEqual(self.s.raw(a[2:] + b + a), [a, b, a])
+        self.assertEqual(self.s.heartbeat(), [])
+        self.ready(self.s.production())
+
+    def test_malformed_then_recover(self):
+        self.ready(self.s.benchmark())
+        good = benchmark_frame(499, 128)
+        for wire, code in [
+            (benchmark_frame(1, 15), "INVALID_LENGTH"),
+            (benchmark_frame(2, 129), "INVALID_LENGTH"),
+            (good[:-2] + b"\xc0", "FRAME_ERROR"),
+            (benchmark_frame(3, corrupt=True), "CRC_ERROR"),
+            (frame(bytes(16), 4, test_id=12), "INVALID_PAYLOAD"),
+            (benchmark_frame(500), "INVALID_SEQUENCE"),
+            (benchmark_frame(0xFFFFFFFF), "INVALID_SEQUENCE"),
+            (benchmark_frame(0, test_id=11), "STALE_MESSAGE"),
+            (benchmark_frame(1, 64), "INVALID_LENGTH"),
+        ]:
+            error, echo = self.s.raw(wire + good)
+            self.assertEqual(error["error_code"], code)
+            self.assertEqual(echo, good)
+
+    def test_mode_fields_and_session(self):
+        for i, value in enumerate((0, 65536, -1, "12", True)):
+            self.assertEqual(self.s.benchmark(210 + i, value)[-1]["error_code"], "INVALID_VALUE")
+        for i, profile in enumerate(("unknown", 1)):
+            self.assertEqual(self.s.benchmark(220 + i, fault_profile=profile)[-1]["error_code"],
+                             "INVALID_VALUE")
+        self.assertEqual(self.s.benchmark(session_id=8)[-1]["error_code"], "INVALID_SESSION")
+        self.ready(self.s.benchmark(test_id=65535))
+        self.assertEqual(self.s.permit()[-1]["error_code"], "INVALID_STATE")
+        self.assertEqual(self.s.start()[-1]["error_code"], "INVALID_STATE")
+        self.assertEqual(self.s.configure()[-1]["error_code"], "INVALID_STATE")
+        self.ready(self.s.production())
+        self.assertEqual(self.s.configure()[-1]["error_code"], "INVALID_STATE")
+        self.assertEqual(self.s.configure(cmd=310)[-1]["result"], "CONFIG_APPLIED")
+
+    def test_block_switch_during_work_and_until_both_final_receipts(self):
+        self.s.configure()
+        self.s.start(target=1)
+        self.s.permit()
+        self.assertEqual(self.s.benchmark(301)[-1]["error_code"], "INVALID_STATE")
+        self.s.tick(100)
+        self.assertEqual(self.s.benchmark(302)[-1]["error_code"], "INVALID_STATE")
+        self.s.ack()
+        self.assertEqual(self.s.benchmark(303)[-1]["error_code"], "INVALID_STATE")
+        self.s.ack("PRODUCTION_FINISHED", 102)
+        self.ready(self.s.benchmark(304))
+        self.assertEqual(self.s.permit()[-1]["error_code"], "INVALID_STATE")
+        self.ready(self.s.production(305))
+        self.assertEqual(self.s.state()[2], "1")
+        self.assertEqual(self.s.start(cmd=306, batch=2)[-1]["result"], "ARMED")
+
+    def test_idle_armed_and_paused_isolation(self):
+        self.assertEqual(self.s.raw(benchmark_frame(0))[0]["error_code"], "INVALID_STATE")
+        self.s.configure()
+        self.s.start()
+        self.assertEqual(self.s.benchmark(301)[-1]["error_code"], "INVALID_STATE")
+        self.s.send("PAUSE_PRODUCTION", cmd_id=302, batch_id=1)
+        self.assertEqual(self.s.benchmark(303)[-1]["error_code"], "INVALID_STATE")
+        self.s.send("STOP_PRODUCTION", cmd_id=304, batch_id=1)
+        self.ready(self.s.benchmark(305))
+
+    def test_mode_replay_and_old_runs(self):
+        self.ready(self.s.benchmark())
+        self.ready(self.s.benchmark())
+        self.assertEqual(self.s.benchmark(test_id=13)[-1]["error_code"], "DUPLICATE_ID_CONFLICT")
+        self.ready(self.s.benchmark(202, 13))
+        self.assertEqual(self.s.raw(benchmark_frame(0))[0]["error_code"], "STALE_MESSAGE")
+        self.assertEqual(self.s.benchmark()[-1]["error_code"], "STALE_MESSAGE")
+        self.assertEqual(self.s.benchmark(203)[-1]["error_code"], "DUPLICATE_ID_CONFLICT")
+        self.ready(self.s.production(204))
+        self.assertEqual(self.s.raw(benchmark_frame(0, test_id=13))[0]["error_code"], "INVALID_STATE")
+
+    def test_eight_in_flight_wraparound_and_partial_writes(self):
+        self.ready(self.s.benchmark())
+        for base in range(0, 500, 8):
+            burst = b"".join(benchmark_frame(i, 128) for i in range(base, min(base + 8, 500)))
+            self.s.operation("HOLD")
+            self.assertEqual(self.s.raw(burst), [])
+            if base == 0:
+                self.assertEqual(self.s.production(302)[-1]["error_code"], "INVALID_STATE")
+            self.assertEqual(self.s.operation("DRAIN"), [burst])
+        self.ready(self.s.production(303))
+
+    def test_overflow_never_overwrites_queued_bytes(self):
+        self.ready(self.s.benchmark())
+        self.s.operation("HOLD")
+        burst = b"".join(benchmark_frame(i, 128) for i in range(60))
+        self.s.raw(burst)
+        queued, = self.s.operation("DRAIN")
+        self.assertTrue(queued and burst.startswith(queued) and queued.endswith(b"\xc0"))
+        self.assertEqual(self.s.state()[1], "FAULT")
+        self.assertTrue(any("TX_QUEUE_FULL" in line for line in self.s.logs))
+
+    def test_normal_never_injects_and_faults_are_one_shot(self):
+        self.ready(self.s.benchmark())
+        for seq in (100, 150, 200, 300):
+            wire = benchmark_frame(seq)
+            self.assertEqual(self.s.raw(wire), [wire])
+        self.ready(self.s.benchmark(202, 13, fault_profile="FAULT"))
+        omit, dup, corrupt, drop = [benchmark_frame(i, 64, 13) for i in (100, 150, 200, 300)]
+        self.assertEqual(self.s.raw(omit), [])
+        self.ready(self.s.benchmark(202, 13, fault_profile="FAULT"))
+        self.assertEqual(self.s.raw(omit), [omit])
+        self.assertEqual(self.s.raw(dup), [dup, dup])
+        bad, = self.s.raw(corrupt)
+        expected = bytearray(unescape(corrupt))
+        expected[8] ^= 1
+        self.assertEqual(unescape(bad), expected)
+        self.assertEqual(self.s.raw(drop), [])
+        self.s.advance(1999)
+        self.assertEqual(self.s.raw(dup), [])
+        self.s.tick(2000)
+        self.assertEqual(self.s.raw(dup), [dup])
+        for event in ("OMIT", "DUPLICATE", "CORRUPT", "DISCONNECT", "RESTORED"):
+            self.assertEqual(sum("USB_" + event in log for log in self.s.logs), 1)
+
+    def test_fault_and_new_session_disable_hooks(self):
+        self.ready(self.s.benchmark(fault_profile="FAULT"))
+        self.s.tick(3000)
+        self.assertEqual(self.s.state()[1], "FAULT")
+        self.assertEqual(self.s.benchmark(302)[-1]["error_code"], "INVALID_SESSION")
+        self.s.sync(10, 303)
+        self.assertEqual(self.s.raw(benchmark_frame(100))[0]["error_code"], "INVALID_STATE")
+        self.ready(self.s.benchmark(304, 14))
+        wire = benchmark_frame(100, test_id=14)
+        self.assertEqual(self.s.raw(wire), [wire])
+
+    def test_individual_fault_profiles(self):
+        for i, profile in enumerate(("OMIT", "DUPLICATE", "CORRUPT", "DISCONNECT")):
+            self.ready(self.s.benchmark(300 + i, 20 + i, fault_profile=profile))
+            for seq in (100, 150, 200, 300):
+                wire = benchmark_frame(seq, 16, 20 + i)
+                result = self.s.raw(wire)
+                if (profile, seq) in (("OMIT", 100), ("DISCONNECT", 300)):
+                    self.assertEqual(result, [])
+                elif (profile, seq) == ("DUPLICATE", 150):
+                    self.assertEqual(result, [wire, wire])
+                elif (profile, seq) == ("CORRUPT", 200):
+                    self.assertNotEqual(unescape(result[0])[8], unescape(wire)[8])
+                else:
+                    self.assertEqual(result, [wire])
+
+    def test_return_to_production_completes_batch(self):
+        self.ready(self.s.benchmark(fault_profile="FAULT"))
+        self.assertEqual(self.s.raw(benchmark_frame(300)), [])
+        self.ready(self.s.production())
+        self.s.configure()
+        self.s.start(target=1)
+        self.s.permit()
+        self.assertEqual(self.s.raw(benchmark_frame(150))[0]["error_code"], "INVALID_STATE")
+        reports = self.s.tick(100)
+        self.assertEqual([r["msg_type"] for r in reports], ["PART_PRODUCED", "PRODUCTION_FINISHED"])
+        self.s.ack()
+        self.s.ack("PRODUCTION_FINISHED", 102)
+        self.assertEqual(self.s.state()[1:3], ["SAFE_IDLE", "1"])
+        self.ready(self.s.benchmark(303, 13))
+        wire = benchmark_frame(150, 16, 13)
+        self.assertEqual(self.s.raw(wire), [wire])
 
 
 if __name__ == "__main__":

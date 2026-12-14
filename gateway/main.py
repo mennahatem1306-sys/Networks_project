@@ -7,6 +7,7 @@ from typing import Annotated, Literal  # Describe request types and constraints.
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError  # Handle invalid JSON and request values.
 from fastapi.responses import FileResponse, JSONResponse  # Return HTML files or JSON responses.
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt  # Define and validate request models.
 
 from .bridge import CommandError, TeamGateway
@@ -128,6 +129,9 @@ async def invalid_request(request, error):  # Return a readable error for invali
         status_code=422,
         content={"detail": {"error_code": "INVALID_REQUEST", "reason": reason}},
     )
+
+
+app.mount("/operator-assets", StaticFiles(directory=Path(__file__).resolve().parents[1] / "operator_ui" / "assets"))
 
 
 @app.get("/")
