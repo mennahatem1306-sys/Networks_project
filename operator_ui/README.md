@@ -20,9 +20,9 @@ Advertise `benchmark_api_version: 1` on the existing status snapshot to enable t
 | Request | Response |
 | --- | --- |
 | GET /api/benchmark/runs/current | `{ "run": null }` or the active run. |
-| GET /api/benchmark/runs/current?request_id=… | Resolve an uncertain start to its original run. |
-| POST /api/benchmark/runs | Accept `request_id` and `scope` (single or suite), with `config` for single runs. Return `{ "run": … }`. Persist request IDs so retries cannot start a second run. |
-| GET /api/benchmark/runs/{id} | Return `{ "run": … }` with current progress. |
+| GET /api/benchmark/runs/current?request_id=â€¦ | Resolve an uncertain start to its original run. |
+| POST /api/benchmark/runs | Accept `request_id` and `scope` (single or suite), with `config` for single runs. Return `{ "run": â€¦ }`. Persist request IDs so retries cannot start a second run. |
+| GET /api/benchmark/runs/{id} | Return `{ "run": â€¦ }` with current progress. |
 | POST /api/benchmark/runs/{id}/cancel | Return current state. Report CANCELLED only after settling the run. |
 
 Single-run config uses `protocol`, `payload_len`, `request_rate`, `condition`, and `repetition`, matching the benchmark engine. A run includes `run_id`, `run_number`, `total_runs`, `protocol`, `status`, `expected_count`, `dispatched`, `evidence_kind`, and optional `statistics` and `error`. Statistics use the runner's count and timing fields. A terminal run may include `artifacts` entries with a `label` and same-origin path under `/api/benchmark/runs/{id}/artifacts/`. Use that collection for available result CSV, plots, captures, and logs.
@@ -42,3 +42,7 @@ The Gateway publishes live snapshots to `mct431/gateway/status` with `schema_ver
 ## Verification
 
 Run `node --test operator_ui/tests/operator-mqtt.test.mjs` for the MQTT client checks and `python -m unittest discover -s tests/gateway` for production Gateway regressions. The browser was also checked with a local HTTP/WebSocket Gateway fixture and a separate TLS MQTT 3.1.1 fixture. The TLS fixture used a test-only certificate in an isolated Edge process. It verified refusal of incorrect credentials, successful WSS login, one correlated command, distinct application stages, and stale status after disconnection. Hardware results and team-broker ACL evidence are pending.
+
+## Connected offline Python engine
+
+Use `gateway.benchmark.web:app` on port 8002 to run the actual Python benchmark engine with simulated responders. It implements the proposed run endpoints, persistent request IDs, suite/cancel handling and export downloads. See [the offline integration guide](../docs/milestone2-offline-dashboard.md). Hardware and team-broker integration remain pending.

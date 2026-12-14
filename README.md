@@ -41,3 +41,10 @@ The gateway keeps its SQLite database in `%LOCALAPPDATA%/MCT431/team-gateway.sql
 For a hardware run, use 10 parts, a 1000 ms production cycle, a 2000 ms inspection time, N = 3, and K = 0. The completed batch should show ten produced and ten inspected. The actual pass/fail split depends on the assigned part IDs. [Batch 35's annotated trace](evidence/requirement-06-normal-run/R06-Batch35-Verification.md) links one part through both stations.
 
 See the [test and logging notes](docs/testing-and-logging.md) for the TCP mock, standalone dashboard preview, and diagnostic tools.
+
+## Milestone 2 offline dashboard
+
+Bassem’s dashboard can run Menna’s Python benchmark engine without ESP32 boards.
+Start `python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 8002`
+and open <http://127.0.0.1:8002/#benchmark-setup>.
+See [the offline dashboard guide](docs/milestone2-offline-dashboard.md) for results, downloads and limitations.

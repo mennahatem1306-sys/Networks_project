@@ -786,7 +786,7 @@
         const pending = pendingRecords();
         const transitioning = Boolean(snapshot?.pause_pending || snapshot?.stop_pending || snapshot?.config_updating || snapshot?.start_pending);
         const mqttSelected = byId("command-transport").value === "mqtt";
-        const available = ready && !app.busy && pending.length === 0 && !transitioning && !mqttOperator?.pending() &&
+        const available = ready && !snapshot?.software_only && !app.busy && pending.length === 0 && !transitioning && !mqttOperator?.pending() &&
           (!mqttSelected || mqttOperator?.fresh());
         byId("command-transport").disabled = Boolean(app.busy || pending.length || mqttOperator?.pending());
         const validForm = formValues().valid;
@@ -822,6 +822,7 @@
         else if (mqttOperator?.pending()) help = "Waiting for the MQTT command result.";
         else if (pending.some((record) => record.uncertain)) help = "Resolve the unknown command outcome in Latest Command Status.";
         else if (app.busy || pending.length || transitioning) help = "Waiting for the current command or transition to finish.";
+        else if (snapshot?.software_only) help = "Offline benchmark server. Use Benchmark setup below; production and MQTT are unavailable.";
         else if (!production) help = "Apply Production mode to enable production controls.";
         else if (state === "FAULT") help = "The gateway must confirm safe recovery before resetting Fault.";
         else if (state !== "IDLE") help = "Controls follow the gateway's reported operating state.";
@@ -1120,10 +1121,18 @@
           app.config.touched = false;
           feedback("The gateway configuration version changed. Reapply the displayed settings to confirm them.", "warning");
         }
+        if (message.software_only && !offlineInitialized) {
+          offlineInitialized = true;
+          benchmarkSource.value = "gateway";
+          byId("mqtt-operator").hidden = true;
+          syncGatewayRun();
+        }
         setText("mode-applied", message.operating_mode);
         setText("batch-id", message.batch_id, message.batch_id === null ? "None" : "Not reported");
         setText("config-version", message.config_version);
-        byId("source").textContent = message.mock === true
+        byId("source").textContent = message.software_only === true
+          ? "OFFLINE BENCHMARK ENGINE — SIMULATED RESPONSES — NO ESP32 BOARDS"
+          : message.mock === true
           ? "SIMULATION MODE - No ESP32 hardware connected"
           : message.mock === false ? "LIVE GATEWAY" : "DATA SOURCE NOT REPORTED";
         if (!app.modeEdited) byId("mode-choice").value = message.operating_mode;
@@ -1686,6 +1695,7 @@
       let gatewayTimer;
       let gatewayRequestId = null;
       let gatewaySyncing = false;
+      let offlineInitialized = false;
 
       function gatewayBenchmarkAvailable() {
         return app.snapshot?.benchmark_api_version === 1;
@@ -1708,6 +1718,15 @@
             !Object.hasOwn(benchmarkLabels, run.protocol) || !["HARDWARE", "SIMULATED", "LOCALHOST_TCP"].includes(run.evidence_kind)) {
           throw new Error("Invalid benchmark response from the Gateway.");
         }
+        if (gatewayRun?.run_id !== run.run_id && run.config) {
+          const saved = { protocol: run.config.protocol, payload_bytes: run.config.payload_len,
+            requested_rate_msg_s: run.config.request_rate, condition: run.config.condition,
+            repetition: run.config.repetition };
+          for (const [name, value] of Object.entries(saved)) {
+            if (benchmarkOptions[name]?.includes(String(value))) benchmarkFieldsByName[name].value = String(value);
+          }
+          benchmarkScope.value = run.total_runs > 1 ? "suite" : "single";
+        }
         gatewayRun = run;
         gatewayStale = false;
         gatewayRequestId = null;
@@ -1719,7 +1738,8 @@
         if (!gatewayRun || benchmarkSource.value !== "gateway") return;
         const run = gatewayRun;
         const source = run.evidence_kind === "HARDWARE" ? "Hardware" : run.evidence_kind;
-        const status = `${run.status} · ${source} · Run ${run.run_number} of ${run.total_runs} · ${benchmarkLabels[run.protocol]}`;
+        const settings = run.config ? ` · ${run.config.payload_len} B · ${run.config.request_rate}/s requested · ${run.config.condition}` : "";
+        const status = `${run.status} · ${source} · Run ${run.run_number} of ${run.total_runs} · ${benchmarkLabels[run.protocol]}${settings}`;
         renderBenchmarkProgress(gatewayStale ? `STALE · ${status}` : status, run.dispatched, run.expected_count, run.statistics ?? {});
         const list = byId("benchmark-artifacts");
         list.replaceChildren();
@@ -1828,7 +1848,10 @@
         byId("benchmark-suite-note").hidden = !suite;
         byId("benchmark-source-field").hidden = !gatewayBenchmarkAvailable() && !live;
         benchmarkSource.disabled = active;
-        byId("benchmark-demo-note").hidden = live;
+        byId("benchmark-demo-note").hidden = live && !app.snapshot?.software_only;
+        if (live && app.snapshot?.software_only) byId("benchmark-demo-note").textContent =
+          "Runs execute in Menna’s Python engine with simulated replies and real pacing. Protocol choices are labels; no boards or broker are contacted. A full suite can take about two hours. Downloads contain software evidence.";
+        else byId("benchmark-demo-note").textContent = "Browser preview only. No requests are sent to the gateway or ESP32 boards.";
         byId("benchmark-start").textContent = live ? "Start benchmark" : "Start simulation";
         byId("benchmark-cancel").textContent = live ? "Cancel benchmark" : "Cancel simulation";
         byId("benchmark-start").disabled = active || (live && (!connectionReady() || !gatewayBenchmarkAvailable() ||
@@ -1886,6 +1909,9 @@
           ["Corrupt", summary.corrupt_count], ["Duplicate", summary.duplicate_count],
           ["Achieved rate (msg/s)", summary.achieved_rate_msg_s], ["Mean RTT (ms)", summary.mean_rtt_ms],
           ["P95 RTT (ms)", summary.p95_rtt_ms],
+          ["Median RTT (ms)", summary.median_rtt_ms], ["Sample SD (ms)", summary.sample_sd_rtt_ms],
+          ["Jitter (ms)", summary.jitter_ms], ["Goodput (bytes/s)", summary.goodput_bytes_s],
+          ["Recovery (s)", summary.recovery_seconds], ["Success (%)", summary.success_percent],
         ];
         byId("benchmark-statistics").replaceChildren(...statistics.map(([label, value]) => {
           const group = document.createElement("div");
