@@ -1724,7 +1724,7 @@
           throw new Error("Invalid benchmark response from the Gateway.");
         }
         if (gatewayRun?.run_id !== run.run_id && run.config) {
-          benchmarkResponder.value = run.responder ?? "simulated";
+          if (["simulated", "aya-native"].includes(run.responder ?? "simulated")) benchmarkResponder.value = run.responder ?? "simulated";
           const saved = { protocol: run.config.protocol, payload_bytes: run.config.payload_len,
             requested_rate_msg_s: run.config.request_rate, condition: run.config.condition,
             repetition: run.config.repetition };

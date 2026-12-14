@@ -14,6 +14,12 @@ PROTOCOLS = {1: "USB", 2: "TCP"}
 STAGES = {"DELIVERED", "ACCEPTED", "COMPLETED", "REJECTED", "UNRESOLVED"}
 
 
+def operator_stage(row):
+    # A mode marker and a rejected MQTT replay are audit records. Neither
+    # can add a second terminal outcome to the original operator request.
+    return row["stage"] in STAGES and row["msg_type"] not in {"OPERATING_MODE", "MQTT_REJECTION"}
+
+
 class CommandError(Exception):
     def __init__(self, status, code, reason):
         super().__init__(reason)
@@ -30,13 +36,33 @@ def command_event(row):
 
 class TeamGateway:
     def __init__(self, port, address, database, *, clock=monotonic, **serial_options):
-        self.core = GatewayController(database, clock=clock)
+        self.benchmarks = None
+        self.adapter = None
+        self.failed = False
+        self.core = GatewayController(database, clock=clock, mode_service=self)
         self.serial = ProductionLink(port, self, clock=clock, **serial_options)
         self.tcp = InspectionLink(address, self, clock)
         self.links = {1: self.serial, 2: self.tcp}
         self.events = []
         self.recycle = False
         self.cursor = self.core.latest_event_id()
+
+    @property
+    def busy(self):
+        return self.benchmarks is not None and self.benchmarks.active is not None
+
+    def reserve_probe(self):
+        if not self.benchmarks:
+            raise ValueError("Benchmark service unavailable")
+        try:
+            return self.benchmarks.runner.store.reserve_probe()
+        except ValueError as error:
+            raise OverflowError(str(error)) from error
+
+    def require_ready(self):
+        from .benchmark.web import problem
+        if not self.snapshot(for_worker=True)["benchmark_ready"]:
+            raise problem(409, "NOT_READY", "Select Benchmarking while both stations are idle and ready")
 
     def close(self):
         self.serial.close()
@@ -54,6 +80,8 @@ class TeamGateway:
             raise OSError(result.reason)
 
     def fault(self, device, reason):
+        if self.adapter:
+            self.adapter.failure = reason
         self.core.on_communication_fault(f"ESP32 {chr(64 + device)}: {reason}")
         self.recycle = True
 
@@ -67,6 +95,8 @@ class TeamGateway:
         device = message["device_id"]
         outcome = self.core.on_device_event(message, protocol=PROTOCOLS[device], seq=seq)
         if outcome.error_code == "DEVICE_REJECTED":
+            if self.adapter:
+                self.adapter.failure = "Device rejected transition"
             self.recycle = True
         elif outcome.error_code == "DATABASE_ERROR":
             self.fault(device, outcome.reason)
@@ -79,7 +109,10 @@ class TeamGateway:
         device = 2 if kind in {"INSPECT_PART", "SET_INSPECTION_CONFIG"} else 1
         timeout = 2
         expected = DONE.get(kind)
-        if kind in {"INSPECT_PART", "PRODUCTION_PERMIT"}:
+        if kind == "SET_MODE":
+            device = 1 if request["session_id"] == self.serial.session else 2
+            timeout = 11
+        elif kind in {"INSPECT_PART", "PRODUCTION_PERMIT"}:
             duration_field = "inspection_time_ms" if device == 2 else "cycle_time_ms"
             expected = "VERDICT" if device == 2 else "PRODUCED"
             timeout += self.core.get_configuration(request["config_version"])[duration_field] / 1000
@@ -118,7 +151,7 @@ class TeamGateway:
     def _collect_events(self):
         for row in self.core.read_events(self.cursor):
             self.cursor = row["event_id"]
-            if row["operator_command"] and row["stage"] in STAGES:
+            if row["operator_command"] and operator_stage(row):
                 self.events.append(command_event(row))
             if row["msg_type"] in {"BATCH_COMPLETED", "BATCH_ABORTED"}:
                 report = self.core.get_batch_report(row["batch_id"])
@@ -128,12 +161,16 @@ class TeamGateway:
                 self.events.append(message | {"verdict": message["result"], "event_id": row["event_id"]})
 
     def reserve_id(self):
+        if self.failed:
+            raise CommandError(503, "GATEWAY_UNAVAILABLE", "Gateway control loop stopped")
         result = self.core.reserve_command_id()
         if not result.success:
             raise CommandError(503, result.error_code, result.reason)
         return result.data["cmd_id"]
 
     def submit(self, message):
+        if self.failed:
+            raise CommandError(503, "GATEWAY_UNAVAILABLE", "Gateway control loop stopped")
         outcome = self.core.submit(message)
         for request in outcome.outbound:
             self._dispatch(request)
@@ -156,19 +193,25 @@ class TeamGateway:
         record = self.core.get_command_status(cmd_id)
         if record is None or record["target_device"] is not None:
             return None
-        events = [command_event(row) for row in record["events"] if row["stage"] in STAGES]
+        events = [command_event(row) for row in record["events"] if operator_stage(row)]
         return dict(cmd_id=cmd_id, payload=record["payload"], events=events)
 
     def batch_report(self, batch_id):
         return self.core.get_batch_report(batch_id)
 
-    def snapshot(self):
+    def snapshot(self, *, for_worker=False):
         status = self.core.get_status_snapshot()
         status["config_version"] = status["config_version"] or 0
         for key in ("esp32_a_online", "esp32_b_online"):
             status[key] = status[key] is True
-        status.update(mock=False, can_reset_fault=(status["state"] == "FAULT" and
+        ready = ((for_worker or not self.busy) and not self.failed
+                 and status["state"] == "IDLE" and not status["mode_pending"]
+                 and status["operating_mode"] == "BENCHMARKING" and not status["config_updating"]
+                 and status["batch_status"] != "ARMING" and status["esp32_a_online"]
+                 and status["esp32_b_online"] and self.benchmarks is not None)
+        status.update(mock=False, can_reset_fault=(not self.busy and status["state"] == "FAULT" and
                       status["esp32_a_online"] and status["esp32_b_online"]),
                       start_pending=status["batch_status"] == "ARMING",
-                      mode_note="Benchmark execution is deferred to Milestone 2.")
+                      benchmark_api_version=1, benchmark_ready=ready, benchmark_active=self.busy,
+                      mode_note="Wait for device READY before starting a benchmark.")
         return status

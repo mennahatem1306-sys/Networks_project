@@ -9,6 +9,7 @@ import sqlite3
 from threading import Lock
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS readiness_probes (test_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS benchmark_runs (
  run_id INTEGER PRIMARY KEY, test_id INTEGER UNIQUE NOT NULL,
  protocol TEXT NOT NULL, payload_len INTEGER NOT NULL, request_rate INTEGER NOT NULL,
@@ -100,7 +101,7 @@ class BenchmarkStore:
         with closing(sqlite3.connect(self.path)) as db, db:
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             permitted = {"benchmark_runs", "benchmark_requests", "benchmark_events",
-                         "fault_events", "security_events"}
+                         "fault_events", "security_events", "readiness_probes"}
             if tables - permitted:
                 raise ValueError("Use a separate, dedicated benchmark database")
             db.executescript(SCHEMA)
@@ -125,11 +126,25 @@ class BenchmarkStore:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(sql, parameters)]
 
+    @staticmethod
+    def _next_id(db):
+        value = db.execute("""SELECT coalesce(max(test_id),0)+1 FROM
+            (SELECT max(test_id) test_id FROM benchmark_runs UNION ALL
+             SELECT max(test_id) FROM readiness_probes)""").fetchone()[0]
+        if value > 65535:
+            raise ValueError("test_id exhausted; archive dataset and start new device sessions")
+        return value
+
+    def reserve_probe(self):
+        # READY checks need real, non-reusable IDs but are never measurements.
+        with self.transaction() as db:
+            value = self._next_id(db)
+            db.execute("INSERT INTO readiness_probes VALUES (?)", (value,))
+            return value
+
     def create_run(self, config, evidence_kind):
         with self.transaction() as db:
-            test_id = db.execute("SELECT coalesce(max(test_id),0)+1 FROM benchmark_runs").fetchone()[0]
-            if test_id > 65535:
-                raise ValueError("test_id space exhausted; archive and select a new isolated dataset")
+            test_id = self._next_id(db)
             cursor = db.execute("""INSERT INTO benchmark_runs
                 (test_id,protocol,payload_len,request_rate,condition,repetition,status,
                  config_hash,config_json,evidence_kind)

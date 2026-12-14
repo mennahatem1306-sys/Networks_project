@@ -15,7 +15,8 @@ FINAL = {"COMPLETED", "CANCELLED", "FAILED", "INTERRUPTED"}
 class BenchmarkRunner:
     """One owner per benchmark database; adapters must make poll/send nonblocking."""
 
-    def __init__(self, database, clock=None):
+    def __init__(self, database, clock=None, *, hardware_gate=None):
+        self.hardware_gate = hardware_gate
         self.store = BenchmarkStore(database)
         self.clock = clock or RealClock()
         self.lock = Lock()
@@ -33,7 +34,9 @@ class BenchmarkRunner:
         with self.lock:
             if self.active_run is not None:
                 raise RuntimeError("A benchmark run is already active")
-            if adapter.evidence_kind not in ("SIMULATED", "LOCALHOST_TCP", "NATIVE_ESP32B"):
+            if adapter.evidence_kind == "HARDWARE" and self.hardware_gate:
+                self.hardware_gate()
+            elif adapter.evidence_kind not in ("SIMULATED", "LOCALHOST_TCP", "NATIVE_ESP32B"):
                 raise ValueError("Hardware adapters require the team's mode/readiness integration")
             run_id, test_id = self.store.create_run(config, adapter.evidence_kind)
             self.cancel_event.clear()
@@ -146,7 +149,8 @@ class BenchmarkRunner:
                 self.transition(run_id, status, config, end_ns=settled, end_utc=utc(),
                                 error="No post-interruption recovery" if unrecovered and not cancelled else None)
                 return
-            if not draining and len(pending) < config.max_outstanding and now >= scheduler.due(next_seq):
+            if (not draining and len(pending) < config.max_outstanding and now >= scheduler.due(next_seq)
+                    and getattr(adapter, "can_dispatch", True)):
                 seq = next_seq
                 fault = faults.get(seq)
                 if fault:

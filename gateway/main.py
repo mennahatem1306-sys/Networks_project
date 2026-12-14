@@ -1,5 +1,6 @@
 import asyncio
-import os  # Run the simulation and send updates without blocking the server.
+import logging
+import os
 from contextlib import asynccontextmanager, suppress  # Manage application startup and shutdown.
 from pathlib import Path  # Locate the dashboard HTML file.
 from typing import Annotated, Literal  # Describe request types and constraints.
@@ -8,9 +9,15 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError  # Handle invalid JSON and request values.
 from fastapi.responses import FileResponse, JSONResponse  # Return HTML files or JSON responses.
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt  # Define and validate request models.
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from .bridge import CommandError, TeamGateway
+from .benchmark.web import DashboardBenchmarks, register_routes
+from .transports.benchmark_link import DeviceAdapter
+from .transports.mqtt_link import OperatorMQTT
+
+LOG = logging.getLogger("uvicorn.error")
+PositiveInt = Annotated[int, Field(ge=1, le=2**32 - 1)]
 
 
 Target = Annotated[int, Field(ge=1, le=1000)]  # Limit the requested number of parts.
@@ -81,18 +88,37 @@ def broadcast(message):  # Enqueue a message for every connected browser.
             client.put_nowait(message)  # Queue the update for this browser.
 
 
-async def run_gateway():  # Advance the simulation and publish changes while the app runs.
+async def run_gateway(operator=None):
     previous = None  # Track the last broadcast snapshot.
     while True:
-        gateway.tick()  # Advance production and inspection.
+        if operator:
+            operator.process()
+        gateway.tick()
+        current = gateway.snapshot()
+        if operator:
+            operator.update(gateway.events, current)
         for event in gateway.events:
             broadcast(event)  # Publish command and inspection events.
         gateway.events.clear()  # Clear events after they have been queued for clients.
-        current = gateway.snapshot()  # Read the current line state.
         if current != previous:
             broadcast(current)  # Send a snapshot when the status changes.
             previous = current  # Save the snapshot for the next comparison.
-        await asyncio.sleep(0.025)  # Let the server handle other work between ticks.
+        await asyncio.sleep(.002 if gateway.adapter else .025)
+
+
+async def supervise(operator):
+    try:
+        await run_gateway(operator)
+    except Exception:
+        LOG.exception("Gateway loop failed; disabling dispatch until restart")
+        gateway.failed = True
+        gateway.close()
+        with suppress(Exception):
+            gateway.core.on_communication_fault("CONTROL_LOOP_FAILED")
+        for queue in tuple(clients):
+            while not queue.empty():
+                queue.get_nowait()
+            queue.put_nowait(None)
 
 
 @asynccontextmanager
@@ -100,17 +126,33 @@ async def lifespan(app):  # Manage work that runs for the lifetime of the app.
     global gateway
     if gateway is None:
         gateway = create_gateway()
-    task = asyncio.create_task(run_gateway())  # Start the simulation in the background.
+    loop = asyncio.get_running_loop()
+    directory = os.getenv("MCT431_BENCHMARK_DIR") or gateway.core.storage.path.parent / "m2-hardware"
+    operator = None
+    task = None
     try:
+        gateway.benchmarks = DashboardBenchmarks(
+            directory, adapter_factory=lambda config: DeviceAdapter(gateway, loop, config.protocol),
+            hardware_gate=gateway.require_ready, firmware_build=os.getenv("MCT431_FIRMWARE_BUILD"))
+        app.state.benchmarks = gateway.benchmarks
+        if os.getenv("M2_BROKER"):
+            operator = OperatorMQTT(gateway, TypeAdapter(CommandRequest))
+            operator.open()
+        task = asyncio.create_task(supervise(operator))
         yield  # Let the server handle requests until shutdown.
     finally:
-        task.cancel()  # Cancel the simulation on shutdown.
         try:
-            with suppress(asyncio.CancelledError):
-                await task
+            if operator:
+                await asyncio.to_thread(operator.close)
+            if gateway.benchmarks:
+                await asyncio.to_thread(gateway.benchmarks.close)
         finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
             gateway.close()
-            gateway = None  # Wait for the canceled task to finish.
+            gateway = None
 
 
 app = FastAPI(  # Configure the operator API.
@@ -132,6 +174,7 @@ async def invalid_request(request, error):  # Return a readable error for invali
 
 
 app.mount("/operator-assets", StaticFiles(directory=Path(__file__).resolve().parents[1] / "operator_ui" / "assets"))
+register_routes(app)
 
 
 @app.get("/")
@@ -141,6 +184,8 @@ async def dashboard():  # Serve the dashboard at the site root.
 
 @app.get("/api/status")
 async def status():  # Return a snapshot of the current status.
+    if gateway.failed:
+        raise HTTPException(503, detail="Gateway control loop stopped")
     return gateway.snapshot()
 
 
@@ -155,7 +200,7 @@ async def reserve_command_id():  # Reserve an ID before the operator submits a c
 @app.post("/api/commands")
 async def submit_command(command: CommandRequest):  # Receive a command after request validation.
     try:
-        record = gateway.submit(command.model_dump())  # Pass the validated payload to the mock Gateway.
+        record = gateway.submit(command.model_dump())
     except CommandError as error:
         raise HTTPException(  # Convert a missing or conflicting ID into an HTTP error.
             status_code=error.status,
@@ -192,6 +237,9 @@ async def mock_fault():  # Test Fault and Reset locally without boards.
 
 @app.websocket("/ws/status")
 async def live_status(websocket: WebSocket):  # Stream live status and events to the browser.
+    if gateway.failed:
+        await websocket.close(code=1013)
+        return
     await websocket.accept()  # Accept the browser's WebSocket connection.
     queue = asyncio.Queue(maxsize=100)  # Allocate a bounded queue for this connection.
     clients.add(queue)  # Register the client for broadcasts.

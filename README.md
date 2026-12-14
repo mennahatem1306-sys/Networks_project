@@ -1,5 +1,7 @@
 # MCT431 Networks Project
 
+For the integrated Milestone 2 gateway, see [setup, endpoints and verification](docs/milestone2-gateway.md). The hardware entry point is `gateway.main:app`.
+
 Milestone 1 connects an ESP32 production station and an ESP32 inspection station to a Python gateway. The gateway serves the dashboard and records commands, results, and batch state in SQLite.
 
 Menna's Milestone 2 software benchmark is on this feature branch. Read [the benchmark instructions](docs/milestone2-benchmark.md) and [the teammate handoff](docs/milestone2-menna-handoff.md). Run `python -m gateway.benchmark --help` for the offline commands.
@@ -50,3 +52,5 @@ and open <http://127.0.0.1:8002/#benchmark-setup>.
 See [the offline dashboard guide](docs/milestone2-offline-dashboard.md) for results, downloads and limitations.
 
 Aya’s actual C++ TCP/UDP/Modbus responders can also run on this laptop through the dashboard. See [the desktop integration and verification guide](docs/milestone2-aya-integration.md). No ESP32 is needed; MQTT and hardware evidence remain pending.
+
+The combined Fady/Zeina/Aya/Bassem/Menna integration is documented in [the team verification record](docs/milestone2-team-integration.md). The live Gateway and offline benchmark dashboard have separate entry points.

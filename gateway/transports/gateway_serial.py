@@ -1,4 +1,4 @@
-"""Read Zeina's SLIP/ATR production messages over USB serial."""
+"""Multiplex production JSON and benchmark records on the same SLIP/ATR link."""
 
 import argparse
 from binascii import crc_hqx
@@ -44,6 +44,18 @@ class SlipDecoder:
             self.record.append(byte)
             if len(self.record) > MAX_RECORD:
                 self.in_frame = False
+
+
+def is_benchmark_record(record):
+    # Only inspect test_id. The runner must see even damaged nonzero records.
+    return len(record) >= 2 and record[:2] != b"\x00\x00"
+
+
+def encode_benchmark_frame(record):
+    from ..benchmark.framing import slip_encode
+    if not is_benchmark_record(record):
+        raise ValueError("Benchmark frames require a nonzero test_id")
+    return slip_encode(record)
 
 
 def decode_record(record):

@@ -19,7 +19,7 @@ OP_FIELDS = {
     "START_BATCH": {"target_parts"}, "RESET_FAULT": set(),
     **{kind: {"batch_id"} for kind in CONTROLS},
 }
-DONE = {"SET_PRODUCTION_CONFIG": "CONFIG_APPLIED", "SET_INSPECTION_CONFIG": "CONFIG_APPLIED",
+DONE = {"SET_MODE": "READY", "SET_PRODUCTION_CONFIG": "CONFIG_APPLIED", "SET_INSPECTION_CONFIG": "CONFIG_APPLIED",
         "START_PRODUCTION": "ARMED", **{kind: result for kind, result, _ in CONTROLS.values()}}
 TERMINAL = {"COMPLETED", "REJECTED", "UNRESOLVED", "CANCELLED", "HISTORICAL"}
 
@@ -60,6 +60,11 @@ def mode(db):
     return marker["result"] if marker else "PRODUCTION"
 
 
+def changing_mode(db):
+    return one(db, """SELECT 1 FROM commands WHERE msg_type IN ('SET_MODE','SELECT_MODE')
+                      AND status IN ('SUBMITTED','DELIVERED','ACCEPTED') LIMIT 1""") is not None
+
+
 def transition(db, value, reason=None):
     log_event(db, "Gateway", "GATEWAY_STATE", "TRANSITION", result=value,
               payload={"reason": reason} if reason else None)
@@ -88,7 +93,8 @@ def save_command(db, request, device=None, accepted=False):
                              config_version,status,payload,created_at,accepted_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)
     """, (request["cmd_id"], request.get("parent_cmd_id"), request["msg_type"], device,
-          request.get("session_id"), request.get("batch_id"), request.get("config_version"),
+          request.get("session_id"), request.get("batch_id") if device or accepted else None,
+          request.get("config_version"),
           "ACCEPTED" if accepted else "SUBMITTED", canonical(request), timestamp,
           timestamp if accepted else None))
     trace(db, request, "SUBMITTED", "Gateway" if device else "Operator")
@@ -107,7 +113,8 @@ def finish_command(db, cmd_id, result):
 class GatewayController:
     """One live controller per database. Adapters own transport and device I/O."""
 
-    def __init__(self, database, *, clock=monotonic, readiness_provider=None):
+    def __init__(self, database, *, clock=monotonic, readiness_provider=None, mode_service=None):
+        self.mode_service = mode_service
         self.storage = Storage(database)
         self.lock = RLock()
         self.clock = clock
@@ -115,8 +122,10 @@ class GatewayController:
         self.sessions = {}
         self.timing = {}
         with self.storage.transaction() as db:
-            if batch(db) or settings(db, "PENDING"):
+            if batch(db) or settings(db, "PENDING") or changing_mode(db):
                 self._abort(db, batch(db), "GATEWAY_RESTART", fault=True)
+            if mode_service and mode(db) == "BENCHMARKING":
+                log_event(db, "Gateway", "OPERATING_MODE", "RESET", result="PRODUCTION")
             db.execute("UPDATE configurations SET status='SUPERSEDED' WHERE status='ACTIVE'")
 
     def _ready(self):
@@ -180,7 +189,8 @@ class GatewayController:
             if not one(db, "SELECT 1 FROM message_events WHERE msg_type='OPERATOR_ID' AND cmd_id=?", (cmd_id,)):
                 return reject("UNKNOWN_CMD_ID", "Reserve an operator command ID first.")
             error = self._check_operator(db, message)
-        namespaces = {"SET_BATCH_CONFIG": ("config", "cmd", "cmd"), "START_BATCH": ("batch", "cmd"),
+        namespaces = {"SELECT_MODE": ("cmd", "cmd") if self.mode_service else (),
+                      "SET_BATCH_CONFIG": ("config", "cmd", "cmd"), "START_BATCH": ("batch", "cmd"),
                       **{name: ("cmd",) for name in CONTROLS}}.get(kind, ())
         ids = self.storage.reserve(*namespaces) if not error and namespaces else ()
         with self.storage.transaction() as db:
@@ -195,15 +205,28 @@ class GatewayController:
     def _check_operator(self, db, message):
         kind, current = message["msg_type"], state(db)
         active = batch(db)
+        if changing_mode(db):
+            return reject("TRANSITION_PENDING", "Wait for both device mode confirmations.")
         if kind == "RESET_FAULT":
             if current != "FAULT":
                 return reject("INVALID_STATE", "Reset requires Fault.")
+            if self.mode_service and self.mode_service.busy:
+                return reject("BENCHMARK_BUSY", "Wait for benchmark cleanup before resetting Fault.")
             verified = self._ready() and (self.readiness_provider is None
                                           or self.readiness_provider(dict(self.sessions)) is True)
             return None if verified else reject("NOT_READY", "Both fresh sessions must be verified ready.")
         if kind == "SELECT_MODE":
             if current != "IDLE" or active or settings(db, "PENDING"):
                 return reject("INVALID_STATE", "Select a mode while settled and Idle.")
+            if self.mode_service:
+                if not self.mode_service.benchmarks:
+                    return reject("NOT_READY", "Benchmark service unavailable.")
+                if not self._ready():
+                    return reject("NOT_READY", "Both device sessions must be online.")
+                if self.mode_service.busy:
+                    return reject("BENCHMARK_BUSY", "Wait for benchmark settlement.")
+                if mode(db) == message["operating_mode"] == "BENCHMARKING":
+                    return reject("INVALID_STATE", "Benchmark mode is already selected.")
             return None if message["operating_mode"] in config.ALLOWED_MODES else reject(
                 "INVALID_MODE", "Choose PRODUCTION or BENCHMARKING.")
         if current == "FAULT":
@@ -211,7 +234,7 @@ class GatewayController:
         if not self._ready():
             return reject("NOT_READY", "Wait for both device sessions to be ready.")
         if mode(db) != "PRODUCTION":
-            return reject("MODE_UNAVAILABLE", "Milestone 1 runs production batches.")
+            return reject("MODE_UNAVAILABLE", "Select Production before issuing batch commands.")
         if settings(db, "PENDING") or (active and (active["batch_status"] == "ARMING"
                 or pending_control(db, active["batch_id"]))):
             return reject("TRANSITION_PENDING", "Wait for the current transition.")
@@ -252,6 +275,17 @@ class GatewayController:
 
     def _run_operator(self, db, message, ids):
         kind, cmd_id = message["msg_type"], message["cmd_id"]
+        if kind == "SELECT_MODE" and self.mode_service:
+            target = message["operating_mode"]
+            probe = self.mode_service.reserve_probe() if target == "BENCHMARKING" else None
+            children = []
+            for device, child_id in enumerate(ids, 1):
+                request = self._mode_request(device, child_id, probe, "udp", "NORMAL")
+                # The firmware only accepts its own control fields.
+                save_command(db, request, device)
+                db.execute("UPDATE commands SET parent_cmd_id=? WHERE cmd_id=?", (cmd_id, child_id))
+                children.append(request)
+            return ok("ACCEPTED", cmd_id=cmd_id, outbound=children)
         if kind == "SELECT_MODE":
             log_event(db, "Gateway", "OPERATING_MODE", "COMPLETED", cmd_id=cmd_id,
                       result=message["operating_mode"])
@@ -290,6 +324,29 @@ class GatewayController:
                           batch_id=message["batch_id"])
         save_command(db, request, 1)
         return ok("ACCEPTED", outbound=(request,), cmd_id=cmd_id, batch_id=message["batch_id"])
+
+    def _mode_request(self, device, child_id, test_id, protocol, profile):
+        fields = dict(operating_mode="PRODUCTION")
+        if test_id:
+            fields.update(operating_mode="BENCHMARKING", test_id=test_id, fault_profile=profile)
+            if device == 2:
+                fields["protocol"] = protocol
+        elif device == 2:
+            fields["drained"] = True
+        return command("SET_MODE", child_id, self.sessions[device][0], **fields)
+
+    @serialized
+    def prepare_transport(self, device, test_id, protocol, profile):
+        """Internal command for one real run or its drained return."""
+        with self.storage.transaction(write=False) as db:
+            if (not self._ready() or state(db) != "IDLE" or batch(db) or settings(db, "PENDING")
+                    or mode(db) != "BENCHMARKING" or changing_mode(db)):
+                return reject("NOT_READY", "Cannot change device transport now.")
+        child_id, = self.storage.reserve("cmd")
+        request = self._mode_request(device, child_id, test_id, protocol, profile)
+        with self.storage.transaction() as db:
+            save_command(db, request, device)
+        return ok("SUBMITTED", outbound=[request], cmd_id=child_id)
 
     def _admission(self, db, production):
         active = batch(db)
@@ -452,6 +509,11 @@ class GatewayController:
                 if kind == "COMPLETED" and row["status"] != "COMPLETED":
                     return reject("STALE_OPERATION", "Operation ended without successful completion.")
                 return ok("DUPLICATE")
+            if expected == "SET_MODE" and (
+                (kind == "ACCEPTED" and row["status"] == "SUBMITTED") or
+                (kind == "COMPLETED" and row["status"] != "ACCEPTED")
+            ):
+                return reject("INVALID_STAGE", "SET_MODE requires delivery, acceptance and READY in order.")
             if kind == "DELIVERY_ACK" and key == "cmd_id" and row["status"] == "SUBMITTED":
                 db.execute("UPDATE commands SET status='DELIVERED' WHERE cmd_id=?", (work_id,))
             elif kind == "ACCEPTED" and row["status"] in {"SUBMITTED", "DELIVERED", "DISPATCHING"}:
@@ -482,7 +544,12 @@ class GatewayController:
     def _complete_device_command(self, db, row, device, result):
         finish_command(db, row["cmd_id"], result)
         kind, parent = row["msg_type"], row["parent_cmd_id"]
-        if kind in ("SET_PRODUCTION_CONFIG", "SET_INSPECTION_CONFIG"):
+        if kind == "SET_MODE" and parent:
+            if not one(db, "SELECT 1 FROM commands WHERE parent_cmd_id=? AND status!='COMPLETED'", (parent,)):
+                target = json.loads(row["payload"])["operating_mode"]
+                log_event(db, "Gateway", "OPERATING_MODE", "COMPLETED", cmd_id=parent, result=target)
+                finish_command(db, parent, "MODE_SELECTED")
+        elif kind in ("SET_PRODUCTION_CONFIG", "SET_INSPECTION_CONFIG"):
             field = "production_applied_at" if device == 1 else "inspection_applied_at"
             db.execute(f"UPDATE configurations SET {field}=? WHERE config_version=? AND status='PENDING'",
                        (now_text(), row["config_version"]))
@@ -691,6 +758,8 @@ class GatewayController:
                        "WHERE status IN ('SUBMITTED','DELIVERED','ACCEPTED')", (reason, timestamp))
             db.execute("UPDATE configurations SET status='FAILED' WHERE status='PENDING'")
             db.execute("UPDATE configurations SET status='SUPERSEDED' WHERE status='ACTIVE'")
+            if mode(db) == "BENCHMARKING":
+                log_event(db, "Gateway", "OPERATING_MODE", "RESET", result="PRODUCTION")
         transition(db, "FAULT" if fault else "IDLE", reason)
 
     def _invalidate(self):
@@ -746,7 +815,7 @@ class GatewayController:
                            "msg_type='RESULT_AGE' AND stage='LATE_UNVERIFIED'",
                        (recent["batch_id"] if recent else None,))[0]
             return dict(schema_version=1, msg_type="STATUS_UPDATE", **counts, state=current_state,
-                        operating_mode=mode(db), benchmark_ready=False,
+                        operating_mode=mode(db), benchmark_ready=False, mode_pending=changing_mode(db),
                         batch_id=recent["batch_id"] if recent else None,
                         batch_status=recent["batch_status"] if recent else None,
                         target_parts=recent["target_parts"] if recent else

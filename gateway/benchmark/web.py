@@ -1,4 +1,4 @@
-"""Offline dashboard API: real benchmark engine, software responders, no hardware.
+"""Shared dashboard API for live Gateway adapters and offline software responders.
 
 Start with: python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 8002
 """
@@ -6,6 +6,7 @@ Start with: python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 
 import asyncio
 from contextlib import asynccontextmanager, closing
 import csv
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -68,10 +69,16 @@ class DashboardBenchmarks:
     The engine database remains dedicated to its existing measurement schema.
     """
 
-    def __init__(self, directory, clock=None):
+    def __init__(self, directory, clock=None, *, adapter_factory=None, hardware_gate=None,
+                 firmware_build=None):
         self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.runner = BenchmarkRunner(self.directory / "benchmark_results.sqlite", clock or RealClock())
+        if adapter_factory is not None and hardware_gate is None:
+            raise ValueError("Hardware runs require a gateway readiness check")
+        self.runner = BenchmarkRunner(self.directory / "benchmark_results.sqlite", clock or RealClock(),
+                                      hardware_gate=hardware_gate)
+        self.adapter_factory = adapter_factory
+        self.firmware_build = firmware_build
         self.database = self.directory / "dashboard_requests.sqlite"
         self.lock = RLock()
         self.cancel = Event()
@@ -86,7 +93,7 @@ class DashboardBenchmarks:
                 CREATE TABLE IF NOT EXISTS members (
                     job_id INTEGER NOT NULL, position INTEGER NOT NULL,
                     engine_run_id INTEGER NOT NULL, PRIMARY KEY(job_id, position));
-                UPDATE jobs SET status='INTERRUPTED', error='Offline server restarted'
+                UPDATE jobs SET status='INTERRUPTED', error='Gateway restarted'
                     WHERE status NOT IN ('COMPLETED','CANCELLED','FAILED','INTERRUPTED');
             """)
 
@@ -108,6 +115,8 @@ class DashboardBenchmarks:
     def start(self, request):
         payload = json.dumps(request.model_dump(exclude={"request_id"}), sort_keys=True)
         with self.lock:
+            if self.adapter_factory and "responder" in request.model_fields_set:
+                raise problem(422, "OFFLINE_RESPONDER_FORBIDDEN", "Responder selection belongs to the offline app only")
             previous = self.rows("SELECT * FROM jobs WHERE request_id=?", (request.request_id,))
             if previous:
                 saved = json.loads(previous[0]["payload"])
@@ -117,7 +126,9 @@ class DashboardBenchmarks:
                 return self.snapshot(previous[0]["id"])
             if self.closed or self.active is not None:
                 raise problem(409, "BENCHMARK_BUSY", "Wait for the current benchmark to settle")
-            if request.responder == "aya-native" and not native_executable().is_file():
+            if self.adapter_factory:
+                self.runner.hardware_gate()
+            elif request.responder == "aya-native" and not native_executable().is_file():
                 raise problem(503, "NATIVE_RESPONDER_UNAVAILABLE", "Build Aya's native harness first")
             job_id = self.execute("INSERT INTO jobs(request_id,payload,status) VALUES (?,?,'QUEUED')",
                                   (request.request_id, payload))
@@ -129,7 +140,10 @@ class DashboardBenchmarks:
 
     def configurations(self, job):
         payload = json.loads(job["payload"])
-        return experiment_matrix() if payload["scope"] == "suite" else [RunConfig(**payload["config"])]
+        configs = experiment_matrix() if payload["scope"] == "suite" else [RunConfig(**payload["config"])]
+        if self.adapter_factory:
+            return [replace(c, firmware_build=self.firmware_build or "unreported") for c in configs]
+        return configs
 
     def _run(self, job_id):
         try:
@@ -142,8 +156,9 @@ class DashboardBenchmarks:
                     if self.cancel.is_set():
                         break
                     payload = json.loads(self.job(job_id)["payload"])
-                    adapter = (AyaNativeAdapter(directory=self.directory) if payload.get("responder") == "aya-native"
-                               else SimulatedAdapter(self.runner.clock))
+                    adapter = (self.adapter_factory(config) if self.adapter_factory else
+                               AyaNativeAdapter(directory=self.directory) if payload.get("responder") == "aya-native" else
+                               SimulatedAdapter(self.runner.clock))
                     run_id = self.runner.start_run(config, adapter)
                     self.execute("INSERT INTO members VALUES (?,?,?)", (job_id, position, run_id))
                 self.runner.wait(run_id)
@@ -208,8 +223,9 @@ class DashboardBenchmarks:
                           completed_runs=sum(value == "COMPLETED" for value in child_status.values()),
                           protocol=config.protocol, config=config.as_dict(), expected_count=config.request_count,
                           dispatched=run.get("dispatched", 0), status=status,
-                          evidence_kind=run.get("evidence_kind", "NATIVE_ESP32B" if json.loads(job["payload"]).get("responder") == "aya-native" else "SIMULATED"),
-                          responder=json.loads(job["payload"]).get("responder", "simulated"),
+                          evidence_kind=run.get("evidence_kind", "HARDWARE" if self.adapter_factory else
+                              "NATIVE_ESP32B" if json.loads(job["payload"]).get("responder") == "aya-native" else "SIMULATED"),
+                          responder="hardware" if self.adapter_factory else json.loads(job["payload"]).get("responder", "simulated"),
                           error=job["error"], artifacts=[])
             if status in FINAL:
                 folder = self.directory / f"dashboard-{job_id:05d}"
@@ -274,6 +290,29 @@ class DashboardBenchmarks:
         self.runner.close()
 
 
+def register_routes(app):
+    @app.post("/api/benchmark/runs", status_code=202)
+    async def start(request: StartRequest):
+        return {"run": app.state.benchmarks.start(request)}
+
+    @app.get("/api/benchmark/runs/current")
+    def current(request_id: str | None = None):
+        return {"run": app.state.benchmarks.current(request_id)}
+
+    @app.get("/api/benchmark/runs/{job_id}")
+    def get_run(job_id: int):
+        return {"run": app.state.benchmarks.snapshot(job_id)}
+
+    @app.post("/api/benchmark/runs/{job_id}/cancel")
+    def cancel(job_id: int):
+        return {"run": app.state.benchmarks.cancel_job(job_id)}
+
+    @app.get("/api/benchmark/runs/{job_id}/artifacts/{filename:path}")
+    def artifact(job_id: int, filename: str):
+        path = app.state.benchmarks.artifact(job_id, filename)
+        return FileResponse(path, filename=path.name)
+
+
 def create_app(directory=None, clock=None):
     default = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MCT431" / "m2-offline"
     directory = Path(directory or os.environ.get("MCT431_BENCHMARK_OUTPUT", str(default)))
@@ -320,26 +359,7 @@ def create_app(directory=None, clock=None):
         except (WebSocketDisconnect, RuntimeError):
             pass
 
-    @app.post("/api/benchmark/runs", status_code=202)
-    def start(request: StartRequest):
-        return {"run": app.state.benchmarks.start(request)}
-
-    @app.get("/api/benchmark/runs/current")
-    def current(request_id: str | None = None):
-        return {"run": app.state.benchmarks.current(request_id)}
-
-    @app.get("/api/benchmark/runs/{job_id}")
-    def get_run(job_id: int):
-        return {"run": app.state.benchmarks.snapshot(job_id)}
-
-    @app.post("/api/benchmark/runs/{job_id}/cancel")
-    def cancel(job_id: int):
-        return {"run": app.state.benchmarks.cancel_job(job_id)}
-
-    @app.get("/api/benchmark/runs/{job_id}/artifacts/{filename:path}")
-    def artifact(job_id: int, filename: str):
-        path = app.state.benchmarks.artifact(job_id, filename)
-        return FileResponse(path, filename=path.name)
+    register_routes(app)
 
     @app.post("/api/command-ids")
     @app.post("/api/commands")

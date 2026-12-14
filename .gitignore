@@ -25,3 +25,12 @@ __pycache__/
 # Local Milestone 2 measurement datasets
 results/
 *.sqlite.lock
+
+# The gateway provisioner keeps these outside the checkout.
+**/mqtt_local.h
+config/security/*.json
+config/security/*.pem
+config/security/*.key
+config/security/passwords*
+config/security/broker.log
+config/security/mosquitto.conf
