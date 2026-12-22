@@ -4,7 +4,7 @@ For the integrated Milestone 2 gateway, see [setup, endpoints and verification](
 
 Milestone 1 connects an ESP32 production station and an ESP32 inspection station to a Python gateway. The gateway serves the dashboard and records commands, results, and batch state in SQLite.
 
-Menna's Milestone 2 software benchmark is on this feature branch. Read [the benchmark instructions](docs/milestone2-benchmark.md) and [the teammate handoff](docs/milestone2-menna-handoff.md). Run `python -m gateway.benchmark --help` for the offline commands.
+Milestone 2 hardware collection and final production validation are documented in the [final submission handoff](docs/final-submission/README.md). The selected production inspection protocol is **custom TCP**, with ESP32 A on USB serial and the Operator dashboard on a separate laptop. The verified matrix contains 216 hardware configurations and preserves 235 total attempts. Read [the benchmark instructions](docs/milestone2-benchmark.md) and [the teammate handoff](docs/milestone2-menna-handoff.md) for implementation details.
 
 | Folder | Contents |
 | --- | --- |
@@ -51,6 +51,6 @@ Start `python -m uvicorn gateway.benchmark.web:app --host 127.0.0.1 --port 8002`
 and open <http://127.0.0.1:8002/#benchmark-setup>.
 See [the offline dashboard guide](docs/milestone2-offline-dashboard.md) for results, downloads and limitations.
 
-Aya’s actual C++ TCP/UDP/Modbus responders can also run on this laptop through the dashboard. See [the desktop integration and verification guide](docs/milestone2-aya-integration.md). No ESP32 is needed; MQTT and hardware evidence remain pending.
+Aya’s C++ TCP/UDP/Modbus responders can also run locally for software checks. See [the desktop integration and verification guide](docs/milestone2-aya-integration.md). These historical software guides describe their original scope; the later hardware results, MQTT security evidence and limitations are indexed in the [final handoff](docs/final-submission/README.md). Software previews remain distinct from hardware measurements.
 
 The combined Fady/Zeina/Aya/Bassem/Menna integration is documented in [the team verification record](docs/milestone2-team-integration.md). The live Gateway and offline benchmark dashboard have separate entry points.

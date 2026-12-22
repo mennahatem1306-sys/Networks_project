@@ -1,0 +1,18 @@
+{
+  "expected_configurations": 216,
+  "actual_primary_rows": 216,
+  "unique_configurations": 216,
+  "matrix_matches": true,
+  "primary_pass": 216,
+  "total_attempts": 235,
+  "attempt_states": {
+    "COMPLETED": 221,
+    "CANCELLED": 8,
+    "FAILED": 6
+  },
+  "original_archives_integrity_checked": 229,
+  "all_original_archives_valid": true,
+  "primary_missing_or_extra_configurations": [],
+  "source_data_changed": false,
+  "new_hardware_tests": false
+}

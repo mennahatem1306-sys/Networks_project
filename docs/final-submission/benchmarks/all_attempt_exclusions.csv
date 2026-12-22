@@ -1,0 +1,20 @@
+﻿run_id,test_id,protocol,payload_len,request_rate,condition,repetition,status,exclusion_reason
+19,21,usb,16,10,fault,3,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+34,36,usb,128,10,fault,3,FAILED,Lifecycle FAILED; incomplete run retained separately
+38,41,usb,128,50,fault,3,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+40,43,tcp,16,10,normal,1,COMPLETED,Documented pre-fix TCP transport diagnostic; different firmware cohort; retained separately
+41,44,tcp,16,10,normal,1,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+42,46,tcp,16,10,normal,1,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+43,48,tcp,16,10,normal,1,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+47,54,tcp,16,50,normal,3,FAILED,Lifecycle FAILED; incomplete run retained separately
+55,63,tcp,64,50,normal,1,COMPLETED,Additional completed attempt for an already represented cell; first-completed policy
+64,75,tcp,128,50,normal,3,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+69,80,tcp,16,50,fault,1,COMPLETED,Additional completed attempt for an already represented cell; first-completed policy
+86,98,udp,16,10,normal,2,COMPLETED,Additional completed attempt for an already represented cell; first-completed policy
+145,160,modbus,64,10,fault,1,FAILED,Lifecycle FAILED; incomplete run retained separately
+147,163,modbus,64,10,fault,2,FAILED,Lifecycle FAILED; incomplete run retained separately
+155,172,modbus,128,10,fault,3,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+176,201,mqtt_q0,128,50,normal,2,FAILED,Lifecycle FAILED; incomplete run retained separately
+188,214,mqtt_q0,64,50,fault,3,CANCELLED,Lifecycle CANCELLED; incomplete run retained separately
+194,220,mqtt_q0,128,10,fault,2,COMPLETED,Additional completed attempt for an already represented cell; first-completed policy
+212,239,mqtt_q1,128,10,normal,2,FAILED,Lifecycle FAILED; incomplete run retained separately

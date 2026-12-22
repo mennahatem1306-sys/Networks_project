@@ -28,7 +28,14 @@ def certificates(folder, address):
         return (x509.CertificateBuilder().subject_name(subject).issuer_name(ca_name)
                 .public_key(key.public_key()).serial_number(x509.random_serial_number())
                 .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(days=90))
-                .add_extension(x509.BasicConstraints(ca=ca, path_length=0 if ca else None), True))
+                .add_extension(x509.BasicConstraints(ca=ca, path_length=0 if ca else None), True)
+                .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+                .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.public_key()), False)
+                .add_extension(x509.KeyUsage(
+                    digital_signature=True, content_commitment=False,
+                    key_encipherment=not ca, data_encipherment=False,
+                    key_agreement=False, key_cert_sign=ca, crl_sign=ca,
+                    encipher_only=False, decipher_only=False), True))
 
     ca = build(ca_name, issuer, True).sign(issuer, hashes.SHA256())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, str(address))])

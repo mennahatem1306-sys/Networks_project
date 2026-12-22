@@ -1,0 +1,13 @@
+{
+  "SELECTED_PRODUCTION_PROTOCOL": "TCP",
+  "production_inspection_port": 5001,
+  "decision_source": "Explicit user/team confirmation in this conversation",
+  "decision_text": "SELECTED_PRODUCTION_PROTOCOL = TCP; okay continue step 3",
+  "production_base_commit": "3f7d8c11ac10cd49f6a9874bb72402dbbc8c92c0",
+  "firmware_owner": "Aya",
+  "gateway_owner": "Fady",
+  "finalization_owner": "Menna",
+  "owner_runtime_files_changed": false,
+  "physical_tests_started": false,
+  "status": "SOFTWARE_VERIFIED; physical selected-build acceptance remains pending"
+}
