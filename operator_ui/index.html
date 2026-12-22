@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142c43">
+  <meta name="theme-color" content="#FFF4E6">
   <link rel="icon" href="data:,">
-  <title>MCT431 - Operator Dashboard</title>
+  <title>MCT431 Candy Factory — Operator Dashboard</title>
   <style>
     :root {
       color-scheme: light;
@@ -186,16 +186,24 @@
       button { transition: background-color .15s, border-color .15s; }
     }
   </style>
+  <link rel="stylesheet" href="/operator-assets/candy-factory.css" onerror="this.onerror=null;this.href='assets/candy-factory.css'">
 </head>
 <body data-connected="false">
   <header class="masthead">
     <div class="masthead-inner">
       <div class="header-title">
         <div>
-          <p class="eyebrow">Industrial Networks / Milestone 1</p>
-          <h1>MCT431 - Production and Inspection Control Panel</h1>
+          <p class="eyebrow">Industrial Networks / Operator Console</p>
+          <h1>MCT431 Candy Factory</h1><p class="technical-subtitle">Production and Inspection Control Panel</p>
         </div>
         <span id="state-badge" class="badge neutral" aria-live="polite">Awaiting status</span>
+      </div>
+      <div class="candy-shelf" aria-hidden="true">
+        <span class="shelf-label">SWEET FACTORY</span>
+        <span class="shelf-treat wrapped"></span><span class="shelf-treat gummy"></span>
+        <span class="shelf-treat lollipop"></span><span class="shelf-treat wrapped mint"></span>
+        <span class="shelf-treat gummy berry"></span><span class="shelf-treat lollipop"></span>
+        <span class="shelf-label shelf-end">EST. MCT431</span>
       </div>
       <dl class="header-meta">
         <div><dt>Applied mode</dt><dd id="mode-applied">Not reported</dd></div>
@@ -206,6 +214,7 @@
     </div>
   </header>
   <main>
+    <div class="control-room-title"><h2>Factory Control Room</h2><p class="technical-subtitle">Live Gateway</p></div>
     <div class="source-strip">
       <span id="source">Waiting for the gateway data source</span>
       <span id="data-stamp" class="data-stamp">No verified snapshot</span>
@@ -218,7 +227,7 @@
     <div class="row">
       <section class="card station-card" aria-labelledby="station-a-title">
         <div class="card-header">
-          <div class="station-title"><span class="station-icon" aria-hidden="true">A</span><div><h2 id="station-a-title">ESP32 A - Production Station</h2><p class="hint">Device ID 1</p></div></div>
+          <div class="station-title"><span class="station-icon" aria-hidden="true">A</span><div><h2 id="station-a-title">Candy Maker</h2><p class="technical-subtitle">ESP32 A — Production Station</p><p class="hint">Device ID 1</p></div></div>
           <span id="station-a-online" class="badge neutral">Not reported</span>
         </div>
         <dl class="detail-grid">
@@ -232,7 +241,7 @@
       </section>
       <section class="card station-card" aria-labelledby="station-b-title">
         <div class="card-header">
-          <div class="station-title"><span class="station-icon" aria-hidden="true">B</span><div><h2 id="station-b-title">ESP32 B - Inspection Station</h2><p class="hint">Device ID 2</p></div></div>
+          <div class="station-title"><span class="station-icon" aria-hidden="true">B</span><div><h2 id="station-b-title">Taste Tester</h2><p class="technical-subtitle">ESP32 B — Inspection Station</p><p class="hint">Device ID 2</p></div></div>
           <span id="station-b-online" class="badge neutral">Not reported</span>
         </div>
         <dl class="detail-grid">
@@ -249,7 +258,7 @@
     <div class="row control-layout">
       <section class="card" aria-labelledby="config-heading">
         <div class="card-header">
-          <div><h2 id="config-heading">Batch configuration</h2><p class="hint">Edit settings, then confirm their application.</p></div>
+          <div><h2 id="config-heading">Recipe Book</h2><p class="technical-subtitle">Batch configuration</p><p class="hint">Edit settings, then confirm their application.</p></div>
           <span id="config-status" class="badge neutral" aria-live="polite">Unconfigured</span>
         </div>
         <form id="config-form" novalidate>
@@ -272,7 +281,7 @@
         </details>
       </section>
       <section class="card" aria-labelledby="mode-heading">
-        <div class="card-header"><h2 id="mode-heading">Operating mode and controls</h2></div>
+        <div class="card-header"><h2 id="mode-heading">Machine Levers</h2><p class="technical-subtitle">Operating mode and controls</p></div>
         <form id="mode-form">
           <div class="mode-row">
             <div><label for="mode-choice">Requested mode</label><select id="mode-choice"><option value="PRODUCTION">Production</option><option value="BENCHMARKING">Benchmarking</option></select></div>
@@ -298,8 +307,49 @@
       </section>
     </div>
 
+    <section id="metrics" class="metrics" aria-label="Production and inspection counters">
+      <article class="card metric"><h2>Candies Made</h2><p class="technical-subtitle">Produced</p><div class="metric-number"><strong id="produced-total">--</strong><span id="produced-target">/ --</span></div><div class="progress-label"><label for="production-progress">Production progress</label><span id="production-percent">Not available</span></div><progress id="production-progress" value="0" max="100">0%</progress></article>
+      <article class="card metric"><h2>Candies Tasted</h2><p class="technical-subtitle">Inspected</p><div class="metric-number"><strong id="inspected-total">--</strong><span id="inspected-target">/ --</span></div><div class="progress-label"><label for="inspection-progress">Inspection progress</label><span id="inspection-percent">Not available</span></div><progress id="inspection-progress" value="0" max="100">0%</progress></article>
+      <article class="card metric accepted"><h2>Sweet Jar</h2><p class="technical-subtitle">Accepted</p><div class="metric-number"><strong id="accepted-total">--</strong></div><p class="hint" style="margin-top:14px">Confirmed PASS count</p></article>
+      <article class="card metric rejected"><h2>Reject Bin</h2><p class="technical-subtitle">Rejected</p><div class="metric-number"><strong id="rejected-total">--</strong></div><p class="hint" style="margin-top:14px">Confirmed FAIL count</p></article>
+    </section>
+
+    <div class="row monitor-layout">
+      <section class="card" aria-labelledby="queue-heading">
+        <div class="card-header"><div><h2 id="queue-heading">Conveyor Belt</h2><p class="technical-subtitle">Inspection queue</p><p class="hint">Five waiting positions, with active inspection tracked separately.</p></div><span id="queue-count" class="badge neutral">-- / 5 waiting</span></div>
+        <div id="queue-slots" class="queue-slots" role="list" aria-label="Waiting queue positions"></div>
+        <div class="conveyor-effects" aria-hidden="true"></div>
+        <p id="queue-note" class="hint">Waiting for reported queue occupancy.</p>
+        <div class="operations">
+          <div class="operation"><h3>A - Current production</h3><p id="production-operation" class="identifier">Not reported</p><p id="production-operation-note" class="hint">Permit information unavailable.</p></div>
+          <div class="operation"><h3>B - Current inspection</h3><p id="inspection-operation" class="identifier">Not reported</p><p id="inspection-operation-note" class="hint">Job information unavailable.</p></div>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="command-heading">
+        <div class="card-header"><div><h2 id="command-heading">Candy Trail</h2><p class="technical-subtitle">Latest command status</p><p class="hint">Submission, application acceptance and completion.</p></div><span id="command-stage" class="badge neutral">No command</span></div>
+        <dl class="command-meta">
+          <div><dt>Command ID</dt><dd id="command-id">--</dd></div>
+          <div><dt>Command type</dt><dd id="command-type">Not reported</dd></div>
+          <div><dt>Submitted at (browser)</dt><dd id="command-submitted">Not reported</dd></div>
+          <div><dt>Outcome</dt><dd id="command-outcome">No command submitted</dd></div>
+        </dl>
+        <p id="command-message" class="hint">Reported command stages will appear here.</p>
+        <div id="command-recovery" class="command-recovery" hidden><button id="check-command" type="button">Check status</button><button id="retry-command" type="button">Retry same command</button></div>
+        <ol id="command-stages" class="stage-list" aria-label="Reported stages of the latest command"></ol>
+        <p id="storage-note" class="hint" hidden></p>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="inspection-heading">
+      <div class="card-header"><div><h2 id="inspection-heading">Tasting Results</h2><p class="technical-subtitle">Recent inspection results</p><p class="hint">The latest 30 results received in this page session.</p></div><span id="results-count" class="badge neutral">0 results</span></div>
+      <p id="inspection-time-note" class="hint table-note">Received at uses this browser's clock. Results are recent page-session data.</p>
+      <div class="table-wrap" role="region" aria-label="Scrollable recent inspection results" tabindex="0">
+        <table aria-describedby="inspection-time-note"><caption class="visually-hidden">Recent inspection results</caption><thead><tr><th scope="col">Part ID</th><th scope="col">Job ID</th><th scope="col">Batch ID</th><th scope="col">Config version</th><th scope="col">Result</th><th scope="col">Received at</th></tr></thead><tbody id="inspection-results"><tr><td colspan="6" class="empty">No inspection results received yet.</td></tr></tbody></table>
+      </div>
+    </section>
+
     <details class="card" id="mqtt-operator">
-      <summary>MQTT operator connection</summary>
+      <summary><span class="theme-title">Secret Recipe Line</span><span class="technical-subtitle">MQTT operator connection</span></summary>
       <form id="mqtt-login" autocomplete="off">
         <div class="field-grid form-actions">
           <div class="field"><label for="mqtt-url">Broker WSS URL</label><input id="mqtt-url" type="url" placeholder="wss://gateway.example:9002/mqtt" required></div>
@@ -322,7 +372,7 @@
 
     <section id="benchmark-setup" class="card" aria-labelledby="benchmark-heading">
       <div class="card-header">
-        <h2 id="benchmark-heading">Benchmark setup</h2>
+        <h2 id="benchmark-heading">Candy Lab</h2><p class="technical-subtitle">Benchmark setup</p>
       </div>
 
       <form id="benchmark-form" aria-describedby="benchmark-demo-note">
@@ -414,53 +464,13 @@
       </div>
     </section>
 
-    <section id="metrics" class="metrics" aria-label="Production and inspection counters">
-      <article class="card metric"><h2>Produced</h2><div class="metric-number"><strong id="produced-total">--</strong><span id="produced-target">/ --</span></div><div class="progress-label"><label for="production-progress">Production progress</label><span id="production-percent">Not available</span></div><progress id="production-progress" value="0" max="100">0%</progress></article>
-      <article class="card metric"><h2>Inspected</h2><div class="metric-number"><strong id="inspected-total">--</strong><span id="inspected-target">/ --</span></div><div class="progress-label"><label for="inspection-progress">Inspection progress</label><span id="inspection-percent">Not available</span></div><progress id="inspection-progress" value="0" max="100">0%</progress></article>
-      <article class="card metric accepted"><h2>Accepted</h2><div class="metric-number"><strong id="accepted-total">--</strong></div><p class="hint" style="margin-top:14px">Confirmed PASS count</p></article>
-      <article class="card metric rejected"><h2>Rejected</h2><div class="metric-number"><strong id="rejected-total">--</strong></div><p class="hint" style="margin-top:14px">Confirmed FAIL count</p></article>
-    </section>
-
-    <div class="row monitor-layout">
-      <section class="card" aria-labelledby="queue-heading">
-        <div class="card-header"><div><h2 id="queue-heading">Inspection queue</h2><p class="hint">Five waiting positions, with active inspection tracked separately.</p></div><span id="queue-count" class="badge neutral">-- / 5 waiting</span></div>
-        <div id="queue-slots" class="queue-slots" role="list" aria-label="Waiting queue positions"></div>
-        <p id="queue-note" class="hint">Waiting for reported queue occupancy.</p>
-        <div class="operations">
-          <div class="operation"><h3>A - Current production</h3><p id="production-operation" class="identifier">Not reported</p><p id="production-operation-note" class="hint">Permit information unavailable.</p></div>
-          <div class="operation"><h3>B - Current inspection</h3><p id="inspection-operation" class="identifier">Not reported</p><p id="inspection-operation-note" class="hint">Job information unavailable.</p></div>
-        </div>
-      </section>
-      <section class="card" aria-labelledby="command-heading">
-        <div class="card-header"><div><h2 id="command-heading">Latest Command Status</h2><p class="hint">Submission, application acceptance and completion.</p></div><span id="command-stage" class="badge neutral">No command</span></div>
-        <dl class="command-meta">
-          <div><dt>Command ID</dt><dd id="command-id">--</dd></div>
-          <div><dt>Command type</dt><dd id="command-type">Not reported</dd></div>
-          <div><dt>Submitted at (browser)</dt><dd id="command-submitted">Not reported</dd></div>
-          <div><dt>Outcome</dt><dd id="command-outcome">No command submitted</dd></div>
-        </dl>
-        <p id="command-message" class="hint">Reported command stages will appear here.</p>
-        <div id="command-recovery" class="command-recovery" hidden><button id="check-command" type="button">Check status</button><button id="retry-command" type="button">Retry same command</button></div>
-        <ol id="command-stages" class="stage-list" aria-label="Reported stages of the latest command"></ol>
-        <p id="storage-note" class="hint" hidden></p>
-      </section>
-    </div>
-
-    <section class="card" aria-labelledby="inspection-heading">
-      <div class="card-header"><div><h2 id="inspection-heading">Recent Inspection Results</h2><p class="hint">The latest 30 results received in this page session.</p></div><span id="results-count" class="badge neutral">0 results</span></div>
-      <p id="inspection-time-note" class="hint table-note">Received at uses this browser's clock. Results are recent page-session data.</p>
-      <div class="table-wrap" role="region" aria-label="Scrollable recent inspection results" tabindex="0">
-        <table aria-describedby="inspection-time-note"><caption class="visually-hidden">Recent inspection results</caption><thead><tr><th scope="col">Part ID</th><th scope="col">Job ID</th><th scope="col">Batch ID</th><th scope="col">Config version</th><th scope="col">Result</th><th scope="col">Received at</th></tr></thead><tbody id="inspection-results"><tr><td colspan="6" class="empty">No inspection results received yet.</td></tr></tbody></table>
-      </div>
-    </section>
-
     <section class="card" aria-labelledby="activity-heading">
-      <div class="card-header"><div><h2 id="activity-heading">Recent activity</h2><p class="hint">Latest 100 entries. Browser reception times are labeled.</p></div><button id="clear-log" type="button" class="text-button">Clear visible log</button></div>
+      <div class="card-header"><div><h2 id="activity-heading">Factory Diary</h2><p class="technical-subtitle">Recent activity</p><p class="hint">Latest 100 entries. Browser reception times are labeled.</p></div><button id="clear-log" type="button" class="text-button">Clear visible log</button></div>
       <ol id="events" class="activity" aria-label="Recent gateway and command activity"><li id="activity-empty" class="empty">Waiting for gateway activity.</li></ol>
     </section>
 
     <section id="final-report" class="card final-report" aria-labelledby="report-heading">
-      <div class="card-header"><div><h2 id="report-heading">Final batch report</h2><p id="batch-result" class="hint" role="status">Available when the gateway reports a completed or aborted batch.</p></div><span id="report-status" class="badge neutral">Awaiting final status</span></div>
+      <div class="card-header"><div><h2 id="report-heading">Batch Scorecard</h2><p class="technical-subtitle">Final batch report</p><p id="batch-result" class="hint" role="status">Available when the gateway reports a completed or aborted batch.</p></div><span id="report-status" class="badge neutral">Awaiting final status</span></div>
       <dl id="final-values" class="detail-grid"></dl>
       <p id="report-note" class="hint" style="margin-top:14px" hidden></p>
     </section>
@@ -487,6 +497,7 @@
   </main>
   <script src="/operator-assets/mqtt.min.js"></script>
   <script src="/operator-assets/operator-mqtt.js"></script>
+  <script src="/operator-assets/candy-conveyor.js" onerror="this.onerror=null;this.src='assets/candy-conveyor.js'"></script>
   <script>
     (() => {
       "use strict";
@@ -503,6 +514,8 @@
       const COMMAND_TYPES = new Set(["SELECT_MODE", "SET_BATCH_CONFIG", "START_BATCH", "PAUSE_BATCH", "RESUME_BATCH", "STOP_BATCH", "RESET_FAULT"]);
       const STAGES = new Set(["DELIVERED", "DELIVERY_ACK", "ACCEPTED", "IN_PROGRESS", "COMPLETED", "REJECTED", "FAILED"]);
       const STORAGE_KEY = "mct431.operator.session.v2";
+      let mqttDisplayRecord = null;
+      let statusChecking = false;
       const app = {
         snapshot: null,
         snapshotRevision: 0,
@@ -938,7 +951,10 @@
       }
 
       function renderCommand() {
-        const record = latestRecord();
+        const httpRecord = latestRecord();
+        const record = mqttDisplayRecord && (!httpRecord ||
+          Date.parse(mqttDisplayRecord.submittedAt) >= Date.parse(httpRecord.submittedAt))
+          ? mqttDisplayRecord : httpRecord;
         byId("command-stages").replaceChildren();
         if (!record) {
           badge("command-stage", "No command");
@@ -1017,6 +1033,7 @@
         }
         const identity = message.event_id ?? [message.batch_id, message.job_id, message.part_id, message.config_version, verdict].join("|");
         if (!recordEventKey(app.inspectionKeys, String(identity), 100)) return;
+        window.CandyConveyor?.inspection(app.snapshot, message, connectionReady());
         app.inspections.unshift({ ...message, verdict, receivedAt: new Date().toISOString() });
         app.inspections.length = Math.min(app.inspections.length, 30);
         renderInspections();
@@ -1109,6 +1126,7 @@
           invalidMessage("Status snapshot has invalid state, identifiers or counter values.");
           return false;
         }
+        const wasFresh = connectionReady();
         const previous = app.snapshot;
         app.snapshot = message;
         app.snapshotRevision++;
@@ -1143,6 +1161,7 @@
         renderStations(message);
         renderMetrics(message);
         renderQueue(message);
+        window.CandyConveyor?.snapshot(previous, message, wasFresh);
         if (previous && previous.state !== message.state) log(message.state === "FAULT" ? "Fault" : "System", "Gateway state changed to " + message.state + ".");
         if (message.late_result_count > (previous?.late_result_count || 0)) {
           log("Warning", "Gateway reports " + message.late_result_count + " late results. Result age and disposition are shown only when reported.", "late|" + message.late_result_count);
@@ -1213,7 +1232,7 @@
         const snapshot = await request("/api/status");
         // A response started before a newer socket snapshot must never roll it back.
         if (app.stopped || epoch !== app.epoch || revision !== app.snapshotRevision) return;
-        renderStatus(snapshot);
+        if (!renderStatus(snapshot)) throw new RequestError("INVALID_RESPONSE", "The status snapshot is invalid.");
       }
 
       async function loadFinalReport(message) {
@@ -1245,6 +1264,7 @@
           byId("report-note").textContent = "Saved batch record confirmed by /api/batches/" + message.batch_id + ". Unavailable fields are shown as Not reported.";
         } catch (error) {
           if (token !== app.finalRequest) return;
+          app.finalKey = null; // Retry the read-only report lookup on the next status update.
           byId("report-note").textContent = "Final gateway status is shown. Saved record lookup failed - " + text(error.code, "REQUEST_ERROR") + " - " + error.message;
         }
       }
@@ -1427,8 +1447,15 @@
         if (byId("command-transport").value === "mqtt") {
           const record = { type: msgType, payload: fields, baseVersion: app.snapshot?.config_version ?? -1,
             originPage: app.pageId, epoch: app.epoch };
-          if (!mqttOperator?.send(msgType, fields)) return;
+          const previousDisplay = mqttDisplayRecord;
           mqttRecord = record;
+          mqttDisplayRecord = { id: "Pending Gateway ID", type: msgType,
+            submittedAt: new Date().toISOString(), stage: "SUBMITTED", events: [], uncertain: false };
+          if (!mqttOperator?.send(msgType, fields)) {
+            mqttRecord = undefined;
+            mqttDisplayRecord = previousDisplay;
+            return;
+          }
           if (msgType === "SET_BATCH_CONFIG") {
             app.config.awaitingResult = true;
             app.config.awaitingVersion = false;
@@ -1583,6 +1610,8 @@
           app.socket = null;
           app.connected = false;
           app.fresh = false;
+          gatewayStale = true;
+          renderGatewayRun();
           app.config.trusted = false;
           app.config.awaitingVersion = false;
           app.config.touched = false;
@@ -1600,6 +1629,30 @@
       }
 
       async function pollCommands() {
+        if (app.stopped) return;
+        // Status streams may legitimately be quiet while idle. Verify with a read-only
+        // snapshot instead of assuming an open socket means the data is still fresh.
+        if (app.connected && !statusChecking &&
+            (!app.receivedAt || Date.now() - Date.parse(app.receivedAt) >= 5000)) {
+          statusChecking = true;
+          const epoch = app.epoch;
+          const revision = app.snapshotRevision;
+          try {
+            await refreshSnapshot();
+          } catch (error) {
+            if (!app.stopped && epoch === app.epoch && revision === app.snapshotRevision) {
+              app.fresh = false;
+              app.config.trusted = false;
+              renderConnection();
+              renderConfiguration();
+              controls();
+              feedback("Status refresh failed - " + error.message, "warning");
+              app.socket?.close();
+            }
+          } finally {
+            statusChecking = false;
+          }
+        }
         if (!connectionReady() || app.stopped) return;
         for (const record of pendingRecords()) {
           if (!record.checking && Date.now() - record.lastChecked > 1500) reconcileRecord(record);
@@ -1635,6 +1688,18 @@
         const detail = byId("mqtt-command");
         detail.hidden = !command;
         if (command) {
+          if (mqttDisplayRecord) {
+            for (const stage of command.stages) {
+              if (!mqttDisplayRecord.events.some((event) => event.event === stage)) {
+                mqttDisplayRecord.events.push({ event: stage, receivedAt: new Date().toISOString() });
+              }
+            }
+            mqttDisplayRecord.id = command.cmdId ?? "Pending Gateway ID";
+            mqttDisplayRecord.stage = command.stage;
+            mqttDisplayRecord.uncertain = Boolean(command.uncertain);
+            mqttDisplayRecord.reason = command.reason || command.result || "";
+            renderCommand();
+          }
           const stages = command.stages.length ? command.stages.join(" → ") : "Submitted";
           const id = command.cmdId ? ` · Command #${command.cmdId}` : "";
           const broker = command.brokerAcknowledged ? " · Broker acknowledged publish" : "";
@@ -1768,10 +1833,12 @@
 
       function scheduleGatewaySync() {
         clearTimeout(gatewayTimer);
+        if (app.stopped) return;
         if (benchmarkSource.value === "gateway" || gatewayBenchmarkActive()) gatewayTimer = setTimeout(syncGatewayRun, 1000);
       }
 
       async function syncGatewayRun() {
+        if (app.stopped) return;
         if (gatewaySyncing || gatewayBusy) return scheduleGatewaySync();
         if (!connectionReady()) {
           gatewayStale = true;
@@ -1780,12 +1847,18 @@
           return scheduleGatewaySync();
         }
         gatewaySyncing = true;
+        const epoch = app.epoch;
         try {
           const path = gatewayRequestId ? `${benchmarkEndpoint}/current?request_id=${encodeURIComponent(gatewayRequestId)}`
-            : gatewayRun ? `${benchmarkEndpoint}/${gatewayRun.run_id}` : `${benchmarkEndpoint}/current`;
+            : gatewayRun && !benchmarkTerminal.has(gatewayRun.status) ? `${benchmarkEndpoint}/${gatewayRun.run_id}` : `${benchmarkEndpoint}/current`;
           const body = await request(path);
+          if (app.stopped || epoch !== app.epoch || !connectionReady()) {
+            gatewayStale = true;
+            renderGatewayRun();
+            return;
+          }
           if (body.run) acceptGatewayRun(body.run);
-          else if (body.run === null && !gatewayRun && !gatewayRequestId) {
+          else if (body.run === null && (!gatewayRun || benchmarkTerminal.has(gatewayRun.status)) && !gatewayRequestId) {
             gatewayStale = false;
             benchmarkConnection("");
           } else throw new Error("Waiting for the Gateway to reconcile the request.");
@@ -1921,7 +1994,9 @@
         byId("benchmark-progress").value = dispatched;
         byId("benchmark-count").textContent = `${dispatched} / ${expected}`;
         const statistics = [
-          ["Valid", summary.valid_count], ["Missing", summary.missing_count], ["Late", summary.late_count],
+          ["Valid", summary.valid_count],
+          ...(isCount(summary.failed_count) ? [["Failed", summary.failed_count]] : []),
+          ["Missing", summary.missing_count], ["Late", summary.late_count],
           ["Corrupt", summary.corrupt_count], ["Duplicate", summary.duplicate_count],
           ["Achieved rate (msg/s)", summary.achieved_rate_msg_s], ["Mean RTT (ms)", summary.mean_rtt_ms],
           ["P95 RTT (ms)", summary.p95_rtt_ms],
@@ -2072,12 +2147,10 @@
       if (location.protocol === "file:") {
         byId("connection").textContent = "Open through FastAPI";
         notice("connection-warning", "This file needs the FastAPI server. Follow Local UI testing instructions below, then open http://localhost:8000/.", "warning");
-        byId("local-help").open = true;
       } else {
         refreshSnapshot().catch((error) => {
           if (!connectionReady()) {
             feedback(text(error.code, "CONNECTION_ERROR") + " - " + error.message + " See Local UI testing instructions below.", "error");
-            byId("local-help").open = true;
           }
         });
         connect();
@@ -2087,6 +2160,7 @@
         storeSession();
         app.stopped = true;
         clearInterval(pollTimer);
+        clearTimeout(gatewayTimer);
         clearTimeout(app.reconnectTimer);
         app.socket?.close();
       });
@@ -2099,6 +2173,7 @@
         app.config.trusted = false;
         pollTimer = setInterval(pollCommands, 1500);
         connect();
+        scheduleGatewaySync();
       });
     })();
   </script>
