@@ -10,7 +10,7 @@ from time import monotonic
 
 import serial
 
-from .gateway_serial import HEADER, MAX_PAYLOAD, SlipDecoder, decode_record
+from .gateway_serial import HEADER, MAX_PAYLOAD, SlipDecoder, decode_record, is_benchmark_record
 
 LOG = logging.getLogger("uvicorn.error")
 LOG_RAW_USB = os.environ.get("MCT431_LOG_RAW_USB") == "1"
@@ -215,6 +215,14 @@ class ProductionLink:
                 LOG.info("USB RAW RX %s %s",
                          datetime.now(timezone.utc).isoformat(), data.hex(" "))
             for record in self.decoder.feed(data):
+                if is_benchmark_record(record):
+                    # Keep CRC failures intact for the runner's corruption accounting.
+                    adapter = getattr(self.application, "adapter", None)
+                    if adapter and adapter.protocol == "usb":
+                        adapter.receive_usb(record)
+                    else:
+                        LOG.info("Discarded USB benchmark record outside an active USB run")
+                    continue
                 try:
                     seq, message = decode_record(record)
                 except ValueError as error:
@@ -238,5 +246,5 @@ class ProductionLink:
             for transaction in tuple(self.pending.values()):
                 if now >= transaction.deadline and not self.retry(transaction, now):
                     return
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, TypeError) as error:
             self.fault(str(error))

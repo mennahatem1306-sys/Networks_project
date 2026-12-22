@@ -1,0 +1,6 @@
+﻿member,responsibility,source_paths,attribution_scope
+Zeina,ESP32 A production and USB firmware,esp32_a_production/,Ownership/integration role; no invented contribution percentage
+Aya,ESP32 B inspection and benchmark network responders,esp32_b_inspection/,Ownership/integration role; no invented contribution percentage
+Fady,"Gateway state, queue, SQLite, sessions and MQTT routing",gateway/,Ownership/integration role; no invented contribution percentage
+Bassem,Operator dashboard HTTP/WebSocket and MQTT over WSS,operator_ui/,Ownership/integration role; no invented contribution percentage
+Menna,"Transport integration, benchmark runner, evidence capture, analysis and consolidation",gateway/benchmark/; tests/; tools/; evidence/; docs/,Ownership/integration role; no invented contribution percentage

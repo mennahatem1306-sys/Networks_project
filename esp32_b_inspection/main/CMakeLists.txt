@@ -1,5 +1,7 @@
 idf_component_register(
-    SRCS "inspection_station.cpp" "platform.cpp" "../tests/logic_compile_checks.cpp"
+    SRCS "inspection_station.cpp" "platform.cpp" "benchmark_tcp.cpp"
+         "benchmark.cpp" "benchmark_mqtt.cpp" "benchmark_server.cpp"
+         "../tests/logic_compile_checks.cpp" "../tests/atr_compile_checks.cpp"
     INCLUDE_DIRS "."
     REQUIRES esp_wifi esp_event esp_netif esp_timer nvs_flash lwip
 )
@@ -22,4 +24,10 @@ if(MCT431_DUPLICATE_TEST)
         message(FATAL_ERROR "Enable only one inspection test mode")
     endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MCT431_DUPLICATE_TEST=1)
+endif()
+
+# Changing the presence of the private header must invalidate cached MQTT objects.
+file(GLOB local_mqtt CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mqtt_local.h")
+if(local_mqtt)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MCT431_LOCAL_MQTT=1)
 endif()

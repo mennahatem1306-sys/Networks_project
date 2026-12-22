@@ -1,0 +1,11 @@
+﻿test_id,test,status,evidence_folder
+01,Normal batch,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-01
+02,Runtime N/K,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-02
+03,Production faster than inspection,PASS_WITH_OBSERVED_RETRIES,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-03
+04,Inspection faster than production,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-04
+05,Pause and Resume,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-05
+06,Graceful Stop,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-06
+07,Device Disconnection,PASS_WITH_RECOVERY_ANOMALY,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-07
+08,Duplicate Job,PASS_WITH_EXECUTION_TRACE_LIMITATION,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-08
+09,Stale Result,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-09
+10,Command Acknowledgements,PASS,C:\Users\Menna Hatem\Documents\Codex\2026-11-14\i-n\outputs\MCT431-M2-Final-Production-Test-10

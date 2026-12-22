@@ -130,6 +130,8 @@ bool TcpConnection::connected() {
   uint8_t byte;
   int count = recv(descriptor_, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
   if (count == 0 || (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+    ESP_LOGW("tcp", "socket closed fd=%d peek=%d errno=%d", descriptor_, count,
+             count < 0 ? errno : 0);
     stop();
     return false;
   }
@@ -139,8 +141,13 @@ bool TcpConnection::connected() {
 size_t TcpConnection::available() {
   if (!connected())
     return 0;
-  int count = 0;
-  if (ioctl(descriptor_, FIONREAD, &count) < 0) {
+  // FIONREAD is unavailable when ESP-IDF's CONFIG_LWIP_SO_RCVBUF is off.
+  // Peek a bounded chunk instead, leaving the bytes for the framing reader.
+  uint8_t pending[256];
+  int count = recv(descriptor_, pending, sizeof(pending), MSG_PEEK | MSG_DONTWAIT);
+  if (count == 0 || (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+    ESP_LOGW("tcp", "receive availability failed fd=%d peek=%d errno=%d", descriptor_, count,
+             count < 0 ? errno : 0);
     stop();
     return 0;
   }

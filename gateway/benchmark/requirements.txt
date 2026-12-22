@@ -1,0 +1,2 @@
+# Optional plot generation. The benchmark runner uses Python's standard library.
+matplotlib==3.11.2

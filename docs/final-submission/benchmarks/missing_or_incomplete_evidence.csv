@@ -1,0 +1,62 @@
+﻿run_id,kind,severity,detail
+1,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+2,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+3,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+4,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+5,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+6,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+7,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+8,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+9,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+10,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+11,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+12,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+13,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+14,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+15,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+16,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+17,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+18,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+20,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+21,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+22,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+23,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+24,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+25,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+26,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+27,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+28,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+29,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+30,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+31,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+32,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+33,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+34,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.
+35,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+36,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+37,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+39,continuous_raw_inbound_uart_slip,WARNING,Outbound SLIP receipts and decoded returned ATRs exist; no dedicated continuous raw inbound UART wire log associated with this early run.
+40,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+45,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+46,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+47,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.
+48,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+49,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+50,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+51,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+52,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+53,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+54,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+55,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+56,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+57,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+58,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+59,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+60,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+61,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+62,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+63,run_associated_pcap,WARNING,No independently associated per-run capture found. Application/SQLite records do not recreate packet bytes.
+145,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.
+147,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.
+176,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.
+212,original_evidence_zip,INFO,No original ZIP found; database records remain available. Any derived export is labelled as derived.

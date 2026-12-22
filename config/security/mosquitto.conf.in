@@ -1,0 +1,18 @@
+# Run mosquitto with this generated directory as the working directory.
+allow_anonymous false
+password_file passwords
+acl_file acl
+log_dest file broker.log
+log_type all
+connection_messages true
+max_packet_size 65536
+listener @MQTT@ @HOST@
+protocol mqtt
+certfile server.pem
+keyfile server.key
+tls_version tlsv1.2
+listener @WSS@ @HOST@
+protocol websockets
+certfile server.pem
+keyfile server.key
+tls_version tlsv1.2

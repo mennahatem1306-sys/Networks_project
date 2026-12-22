@@ -1,0 +1,22 @@
+# Exactly one writer for commands. Never assign this write permission to another account.
+user operator
+topic write mct431/operator/commands
+topic read mct431/operator/events
+topic read mct431/gateway/status
+
+user gateway
+topic read mct431/operator/commands
+topic write mct431/operator/events
+topic write mct431/gateway/status
+
+user benchmark
+topic write mct431/benchmark/esp32b/q0/request
+topic write mct431/benchmark/esp32b/q1/request
+topic read mct431/benchmark/esp32b/q0/response
+topic read mct431/benchmark/esp32b/q1/response
+
+user esp32b
+topic read mct431/benchmark/esp32b/q0/request
+topic read mct431/benchmark/esp32b/q1/request
+topic write mct431/benchmark/esp32b/q0/response
+topic write mct431/benchmark/esp32b/q1/response

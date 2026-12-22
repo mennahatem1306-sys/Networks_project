@@ -4,3 +4,5 @@ fastapi
 uvicorn[standard]
 
 pyserial
+paho-mqtt==2.1.0
+cryptography>=44

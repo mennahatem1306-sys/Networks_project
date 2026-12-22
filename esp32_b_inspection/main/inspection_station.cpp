@@ -7,6 +7,7 @@
 #include "protocol.h"
 #include "platform.h"
 #include "esp_log.h"
+#include "benchmark.h"
 
 namespace {
 
@@ -43,8 +44,18 @@ bool replaySelected = false, replaySent = false;
 uint32_t replaySession, replayJob;
 #endif
 
-const char *localState() { return active >= 0 ? "BUSY" : "SAFE_IDLE"; }
+uint32_t modeCommand, modeStarted;
+bool modeSeen, waitingReady;
+bench::Transport lastProtocol;
+uint16_t lastRun;
+bench::Profile lastFaults;
+const char *localState() {
+  if (bench::active()) return bench::ready() ? "BENCHMARKING" : "CONNECTING";
+  return active >= 0 ? "BUSY" : "SAFE_IDLE";
+}
 void disconnectSafe(const char *reason) {
+  bench::end();
+  modeSeen = waitingReady = false;
   ESP_LOGW("station", "SAFE_IDLE: %s; active work abandoned; new session required", reason);
   client.stop();
   synced = configured = false;
@@ -135,6 +146,107 @@ void sendInspectionResult(Job &j) {
     ++j.attempts;
   }
 }
+// The Gateway checks global batch state and drains outstanding requests before switching.
+void selectMode(JsonDocument &d) {
+  using bench::Transport;
+  if (!isUint32(d, "cmd_id") || !d["operating_mode"].is<const char *>())
+    return rejectRequest(d, "INVALID_VALUE");
+  const uint32_t cmd = d["cmd_id"];
+  const char *name = d["operating_mode"];
+  Transport protocol = Transport::off;
+  uint16_t run = 0;
+  using bench::Profile;
+  Profile faults = Profile::normal;
+  if (!strcmp(name, "BENCHMARKING")) {
+    if (!isUint32(d, "test_id") || !d["test_id"].is<uint16_t>() || !d["test_id"].as<uint16_t>() ||
+        (d.as<JsonObjectConst>()["fault_profile"].isUnbound() == false &&
+         !d["fault_profile"].is<const char *>()))
+      return rejectRequest(d, "INVALID_VALUE");
+    run = d["test_id"];
+    const char *profile = d["fault_profile"] | "NORMAL";
+    if (!strcmp(profile, "FAULT"))
+      faults = Profile::all;
+    else if (!strcmp(profile, "OMIT"))
+      faults = Profile::omit;
+    else if (!strcmp(profile, "DUPLICATE"))
+      faults = Profile::duplicate;
+    else if (!strcmp(profile, "CORRUPT"))
+      faults = Profile::corrupt;
+    else if (!strcmp(profile, "DISCONNECT"))
+      faults = Profile::disconnect;
+    else if (strcmp(profile, "NORMAL"))
+      return rejectRequest(d, "INVALID_PROFILE");
+    const char *p = d["protocol"] | "";
+    if (!strcmp(p, "tcp"))
+      protocol = Transport::tcp;
+    else if (!strcmp(p, "udp"))
+      protocol = Transport::udp;
+    else if (!strcmp(p, "mqtt_q0"))
+      protocol = Transport::q0;
+    else if (!strcmp(p, "mqtt_q1"))
+      protocol = Transport::q1;
+    else if (!strcmp(p, "modbus"))
+      protocol = Transport::modbus;
+    else
+      return rejectRequest(d, "INVALID_PROTOCOL");
+  } else if (strcmp(name, "PRODUCTION") || !d.as<JsonObjectConst>()["test_id"].isUnbound() ||
+             !d.as<JsonObjectConst>()["fault_profile"].isUnbound())
+    return rejectRequest(d, "INVALID_MODE");
+  if (!sendResponse("DELIVERY_ACK", d))
+    return;
+  if (modeSeen && cmd < modeCommand)
+    return rejectRequest(d, "STALE_COMMAND");
+  const bool replay = modeSeen && cmd == modeCommand;
+  if (replay && (protocol != lastProtocol || run != lastRun || faults != lastFaults))
+    return rejectRequest(d, "DUPLICATE_ID_CONFLICT");
+  if (!replay && (active >= 0 ||
+                  std::any_of(jobs, jobs + jobCount, [](const Job &j) { return !j.confirmed; }) ||
+                  (bench::active() && (protocol != Transport::off || !d["drained"].is<bool>() ||
+                                       !d["drained"].as<bool>()))))
+    return rejectRequest(d, "BUSY");
+  if (!sendResponse("ACCEPTED", d))
+    return;
+  if (!replay) {
+    modeCommand = cmd;
+    modeSeen = true;
+    lastProtocol = protocol;
+    lastRun = run;
+    lastFaults = faults;
+    waitingReady = false;
+    if (protocol == Transport::off)
+      bench::end();
+    else {
+      if (!bench::begin(protocol, run, faults))
+        return rejectRequest(d, "TRANSPORT_UNAVAILABLE");
+      modeStarted = monotonicMs();
+      waitingReady = true;
+    }
+  }
+  if (!waitingReady) {
+    if (protocol != Transport::off && !bench::ready())
+      return rejectRequest(d, "TRANSPORT_UNAVAILABLE");
+    sendResponse("COMPLETED", d, "READY");
+  }
+}
+void serviceBenchmark() {
+  if (!bench::active())
+    return;
+  if (waitingReady) {
+    JsonDocument request;
+    request["msg_type"] = "SET_MODE";
+    request["cmd_id"] = modeCommand;
+    if (bench::ready()) {
+      waitingReady = false;
+      sendResponse("COMPLETED", request, "READY");
+    } else if (monotonicMs() - modeStarted >= 10000) {
+      waitingReady = false;
+      bench::end();
+      rejectRequest(request, "READY_TIMEOUT");
+    }
+    return;
+  }
+  bench::poll();
+}
 void handleMessage(JsonDocument &d) {
   if (!d.is<JsonObject>() || !d["msg_type"].is<const char *>()) {
     sendError("INVALID_JSON");
@@ -221,6 +333,8 @@ void handleMessage(JsonDocument &d) {
     disconnectSafe("gateway rejected report / reported error");
     return;
   }
+  if (!strcmp(type,"SET_MODE")) return selectMode(d);
+  if (bench::active()) return rejectRequest(d,"BENCHMARK_ACTIVE");
   if (!strcmp(type, "SET_INSPECTION_CONFIG")) {
     if (!isUint32(d, "cmd_id")) {
       rejectRequest(d, "MISSING_FIELD");
@@ -501,6 +615,11 @@ void stationLoop() {
     d["device_state"] = localState();
     sendMessage(d);
     lastSentHeartbeat = now;
+  }
+  if (synced && bench::active()) {
+    serviceBenchmark();
+    yieldStation();
+    return;
   }
   if (active >= 0 && elapsedAtLeast(now, jobs[active].started, jobs[active].duration)) {
     Job &j = jobs[active];

@@ -8,6 +8,7 @@ from .gateway_tcp import MAX_PAYLOAD_BYTES, encode_message, is_uint32
 from .production_link import STATES, Transaction
 
 LOG = logging.getLogger("uvicorn.error")
+INSPECTION_STATES = STATES | {"BENCHMARKING", "CONNECTING"}
 
 
 class InspectionLink:
@@ -98,7 +99,7 @@ class InspectionLink:
         if kind == "HEARTBEAT":
             hb = message.get("heartbeat_seq")
             if (is_uint32(hb) and hb > self.last_hb and message.get("boot_id") == self.boot_id
-                    and message.get("device_state") in STATES):
+                    and message.get("device_state") in INSPECTION_STATES):
                 self.last_hb = hb
                 self.last_seen = now
                 if message["device_state"] == "FAULT":
@@ -197,7 +198,7 @@ class InspectionLink:
                 if count == 0:
                     raise OSError("TCP did not accept outgoing data")
                 del self.output[:count]
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, TypeError) as error:
             self.fault(str(error))
 
     def read_frames(self, now):
